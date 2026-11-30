@@ -126,7 +126,7 @@ EOF
 
                 def allureExitCode = sh(
                     returnStatus: true,
-                    script: 'npx allure generate allure-results --clean -o allure-report'
+                    script: 'allure generate allure-results --clean -o allure-report'
                 )
 
                 if (allureExitCode == 0 && fileExists('allure-report/index.html')) {

@@ -18,8 +18,8 @@
     "duplicates",
     "catalog"
   ],
-  "ignoreBinaries": ["yq", "k6", "magick", "osv-scanner", "shellcheck", "shfmt"],
-  "ignoreDependencies": ["@stoplight/spectral-cli"],
+  "ignoreBinaries": ["allure", "yq", "k6", "magick", "osv-scanner", "shellcheck", "shfmt"],
+  "ignoreDependencies": ["@stoplight/spectral-cli", "allure-playwright"],
   "ignoreIssues": {
     "tests/helpers/api-contract-checks.js": ["exports"],
     "tests/helpers/brand-capabilities.js": ["exports"],

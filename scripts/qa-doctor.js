@@ -234,26 +234,6 @@ function checkCommand(name, options = {}) {
   });
 }
 
-function checkNodePackage(packageName, options = {}) {
-  const severity = options.severity || 'low';
-  const expected = options.expected || `Install via npm: npm install -D ${packageName}`;
-  const result = runShell(
-    `node -e "const p=require('${packageName}/package.json'); console.log(p.version || 'installed')"`
-  );
-
-  addCheck({
-    id: `pkg-${packageName.replace(/[^a-z0-9]+/gi, '-')}`,
-    name: `Node package: ${packageName}`,
-    status: result.status === 0 ? 'pass' : options.missingStatus || 'warn',
-    severity,
-    message:
-      result.status === 0
-        ? `${packageName} package is available.`
-        : `${packageName} package is not installed.`,
-    details: result.status === 0 ? String(result.stdout || '').trim() : expected,
-  });
-}
-
 function checkVsCodePlaywrightExtension() {
   if (!commandExists('code')) {
     addCheck({
@@ -724,15 +704,6 @@ function shouldFailProcess() {
     expected: 'Install VS Code and expose the `code` command in PATH.',
   });
   checkVsCodePlaywrightExtension();
-  checkCommand('BrowserStackLocal', {
-    severity: 'low',
-    expected: 'Install via Homebrew cask: brew install --cask browserstacklocal',
-  });
-  checkNodePackage('browserstack-local', {
-    severity: 'low',
-    expected: 'Install via npm: npm install -D browserstack-local',
-  });
-
   checkJavaRuntime();
   checkZap();
   checkDocker();

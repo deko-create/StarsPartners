@@ -1,5 +1,7 @@
 # Runtime and source control
 brew "node@24"
+brew "openjdk@21"
+brew "go"
 brew "git"
 brew "gh"
 brew "act"
@@ -60,7 +62,6 @@ cask "android-commandlinetools"
 cask "android-platform-tools"
 
 # Local browser and network integrations
-cask "browserstacklocal"
 cask "codex"
 cask "firefox"
 cask "mitmproxy"

@@ -539,19 +539,12 @@ npm run quality:strict  # полный статический quality gate
 
 Установлены и готовы к подключению:
 
-1. BrowserStack (`browserstack-node-sdk`)
-   Команды:
-   - `npm run qa:browserstack`
-   - `npm run qa:browserstack:desktop`
-   - `npm run qa:browserstack:mobile`
-     Конфиг: `browserstack.yml`
-
-2. MailSlurp (`mailslurp-client`)
+1. MailSlurp (`mailslurp-client`)
    Команда:
    - `npm run qa:mailslurp:health`
      Нужен `MAILSLURP_API_KEY`.
 
-3. Sentry + OpenTelemetry
+2. Sentry + OpenTelemetry
    Команды:
    - `npm run qa:telemetry:smoke`
    - `npm run qa:all:telemetry`  
@@ -560,13 +553,13 @@ npm run quality:strict  # полный статический quality gate
    - `scripts/telemetry-bootstrap.js`
    - `scripts/tools/telemetry-smoke.js`
 
-4. Grafana Alloy + Loki/Grafana observability stack
+3. Grafana Alloy + Loki/Grafana observability stack
    Команды:
    - `npm run qa:observability:up`
    - `npm run qa:observability:status`
      Конфиг: `docker/observability/alloy-config.river`
 
-5. Cloudflare Turnstile test-mode (QA/staging)
+4. Cloudflare Turnstile test-mode (QA/staging)
    Переменные добавлены в `.env.example`:
    - `CF_TURNSTILE_SITE_KEY`
    - `CF_TURNSTILE_SECRET_KEY`

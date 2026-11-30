@@ -4,10 +4,28 @@ updates:
     directory: '/'
     schedule:
       interval: 'weekly'
+      day: 'monday'
+      time: '07:00'
+      timezone: 'Europe/Kyiv'
     open-pull-requests-limit: 10
+    groups:
+      playwright:
+        patterns:
+          - 'playwright'
+          - '@playwright/*'
+      quality-tools:
+        patterns:
+          - 'eslint'
+          - '@eslint/*'
+          - 'prettier'
+          - 'knip'
+          - 'dependency-cruiser'
 
   - package-ecosystem: 'github-actions'
     directory: '/'
     schedule:
       interval: 'weekly'
+      day: 'monday'
+      time: '07:30'
+      timezone: 'Europe/Kyiv'
     open-pull-requests-limit: 10

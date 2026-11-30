@@ -48,8 +48,6 @@ DEV_FORMULAE=(
 	httpie
 	hyperfine
 	gron
-	htop
-	watchman
 	watchexec
 	just
 )

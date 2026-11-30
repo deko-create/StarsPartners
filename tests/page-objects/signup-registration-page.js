@@ -1,4 +1,5 @@
 const { expect } = require('@playwright/test');
+const { adaptPhoneToActiveMask } = require('../helpers/signup-phone');
 
 function escapeRegExp(value) {
   return value.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&');
@@ -222,16 +223,18 @@ class SignupRegistrationPage {
   }
 
   async getTurnstileState() {
-    const container = this.getContainer();
-    const tokenLocator = container.locator('input[name="cf-turnstile-response"]').first();
-    const inputCount = await container
+    // Invisible Turnstile widgets are often mounted at document level rather
+    // than inside the signup modal. Searching only the modal misses the token
+    // and leaves an otherwise valid form permanently disabled.
+    const tokenLocator = this.page.locator('input[name="cf-turnstile-response"]').first();
+    const inputCount = await this.page
       .locator('input[name="cf-turnstile-response"]')
       .count()
       .catch(() => 0);
     const inputVisible =
       inputCount > 0 ? await tokenLocator.isVisible({ timeout: 300 }).catch(() => false) : false;
     const tokenValue = inputCount > 0 ? await tokenLocator.inputValue().catch(() => '') : '';
-    const iframeVisible = await container
+    const iframeVisible = await this.page
       .locator('iframe[src*="turnstile"], iframe[title*="Cloudflare"], .cf-turnstile')
       .first()
       .isVisible({ timeout: 300 })
@@ -1053,14 +1056,12 @@ class SignupRegistrationPage {
       })
       .catch(() => ({ value: '', flagCode: '' }));
 
-    const configured = String(phone || '');
-    const digits = configured.replace(/\D+/g, '');
     const prefix = String(maskState.value || '').match(/^\+\d{1,3}/)?.[0] || '';
-    let resolved = configured;
-
-    if ((maskState.flagCode === 'fi' || prefix === '+358') && !digits.startsWith('358')) {
-      resolved = '+358501234567';
-    }
+    const configured = String(phone || '');
+    const resolved = adaptPhoneToActiveMask(configured, {
+      flagCode: maskState.flagCode,
+      prefix,
+    });
 
     if (resolved !== configured) {
       this.addNote(
@@ -1174,6 +1175,18 @@ class SignupRegistrationPage {
           (await step1Btn.getAttribute('value').catch(() => ''))
       ).trim();
       const singleStepSubmit = /sign\s*up|create\s*(?:account)?|register/i.test(step1Label);
+      if (await step1Btn.isDisabled().catch(() => false)) {
+        const validationSettled = await expect(step1Btn)
+          .toBeEnabled({ timeout: 10000 })
+          .then(() => true)
+          .catch(() => false);
+        if (validationSettled) {
+          this.addNote(
+            annotate,
+            'Signup submit became actionable after asynchronous field validation completed.'
+          );
+        }
+      }
       if (await step1Btn.isDisabled().catch(() => false)) {
         const currentEmail = await emailInput.inputValue().catch(() => '');
         const currentPassword = await passwordInput.inputValue().catch(() => '');
@@ -1352,13 +1365,26 @@ class SignupRegistrationPage {
               .slice(0, 24),
           }))
           .catch(() => null);
-        if (validationSignals.length > 0 || invalidFields.length > 0 || phoneState) {
+        const phoneHasValidationError = Boolean(
+          phoneState &&
+          [
+            phoneState.className,
+            phoneState.parentClassName,
+            ...(phoneState.ancestors || []).map((item) => item.className),
+          ].some((className) => /(?:^|[_\s-])(error|invalid)(?:$|[_\s-])/i.test(className || ''))
+        );
+        if (validationSignals.length > 0 || invalidFields.length > 0 || phoneHasValidationError) {
           throw new Error(
             `Signup form validation keeps submit disabled: messages=${JSON.stringify(
               validationSignals
             )} fields=${JSON.stringify(invalidFields)} phone=${JSON.stringify(phoneState)}`
           );
         }
+        throw new Error(
+          `Signup form remains disabled although visible fields are valid: phone=${JSON.stringify(
+            phoneState
+          )}`
+        );
       }
 
       await expect(step1Btn).toBeEnabled({ timeout: 10000 });
