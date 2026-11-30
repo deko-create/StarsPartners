@@ -8,6 +8,7 @@ const os = require('os');
 const path = require('path');
 const { resolveExtraHTTPHeaders } = require('./tests/helpers/context-options');
 const { resolveProjectPaths } = require('./tests/helpers/project-paths');
+const { buildBrowserProcessEnv } = require('./scripts/lib/safe-process-env');
 
 const isMacArm = process.platform === 'darwin' && process.arch === 'arm64';
 const chromePath = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
@@ -125,6 +126,7 @@ const tmpHome = (() => {
   }
   return dir;
 })();
+const browserProcessEnv = buildBrowserProcessEnv(process.env, tmpHome ? { HOME: tmpHome } : {});
 
 const reporters = [['line']];
 if (process.env.PW_REPORT_JSON === '1') {
@@ -170,7 +172,9 @@ module.exports = defineConfig({
       ...(!useChromeChannel && browserName === 'chromium' && chromiumArmPath
         ? { executablePath: chromiumArmPath }
         : {}),
-      env: tmpHome ? { ...process.env, HOME: tmpHome } : undefined,
+      // Playwright includes launchOptions in JSON reports. Never copy application
+      // credentials or integration tokens into the browser process/report config.
+      env: browserProcessEnv,
     },
     trace: 'on-first-retry',
     screenshot: 'only-on-failure',

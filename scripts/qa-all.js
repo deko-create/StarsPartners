@@ -9,6 +9,7 @@ const {
   mergeStorageStatePayload,
   readStorageStatePayload,
 } = require('../tests/helpers/auth-state');
+const { evaluateLoginOutcome } = require('./lib/auth-run-evidence');
 
 loadProjectEnv();
 
@@ -250,6 +251,7 @@ const phaseReportPaths = {
   destructive: path.join(phaseReportDir, 'destructive-report.json'),
 };
 const authStateHealthPath = path.join(projectPaths.artifactsDir, 'auth-state-health.json');
+const loginAuthOutcomePath = path.join(projectPaths.artifactsDir, 'login-auth-outcome.json');
 const kpiValidationPath = path.join(projectPaths.artifactsDir, 'kpi-validation.json');
 const executionJournalPath = path.join(projectPaths.artifactsDir, 'run-execution.json');
 const executionStartedAtMs = Date.now();
@@ -286,6 +288,7 @@ const registrationChainArtifacts = [
   path.join(projectPaths.artifactsDir, 'button-sweep-auth-state.json'),
   path.join(projectPaths.artifactsDir, 'last-manual-login-player.json'),
   path.join(projectPaths.artifactsDir, 'last-login-candidate.txt'),
+  loginAuthOutcomePath,
 ];
 const qaPathEnv = {
   QA_PROJECT_ROOT: projectPaths.projectRoot,
@@ -947,6 +950,9 @@ async function ensureAuthStateHealth({
     inspectStorageStateFile(candidate, authStateFreshnessSec)
   );
   let selected = selectBestAuthStateEntry(entries);
+  let loginEvidence = evaluateLoginOutcome(readJson(loginAuthOutcomePath), {
+    required: requireAuth,
+  });
 
   let refreshTriggered = false;
   let refreshReason = '';
@@ -955,10 +961,13 @@ async function ensureAuthStateHealth({
     selected.exists &&
     selected.fresh &&
     selected.hasSessionArtifacts &&
-    (!requireAuth || selected.hasAuthArtifacts)
+    (!requireAuth || (selected.hasAuthArtifacts && loginEvidence.healthy))
   );
 
-  const refreshCanRecover = !requireAuth || Boolean(selected && selected.hasAuthArtifacts);
+  // Refreshing Cloudflare/session cookies cannot repair a login that failed to
+  // establish auth in this run. Avoid a misleading and expensive refresh loop.
+  const refreshCanRecover =
+    !requireAuth || Boolean(selected && selected.hasAuthArtifacts && loginEvidence.healthy);
   if (!selectedHealthy && refreshCanRecover && autoSaveState && !process.env.CI && allowRefresh) {
     refreshTriggered = true;
     if (!selected || !selected.exists) {
@@ -967,6 +976,8 @@ async function ensureAuthStateHealth({
       refreshReason = `Auth storageState is stale (age=${selected.ageSec || 'n/a'}s, max=${authStateFreshnessSec}s).`;
     } else if (!selected.hasSessionArtifacts) {
       refreshReason = 'Auth storageState has no session cookies/origins.';
+    } else if (requireAuth && !loginEvidence.healthy) {
+      refreshReason = loginEvidence.reason;
     } else {
       refreshReason = 'Auth storageState health check requested refresh.';
     }
@@ -983,6 +994,9 @@ async function ensureAuthStateHealth({
         inspectStorageStateFile(candidate, authStateFreshnessSec)
       );
       selected = selectBestAuthStateEntry(entries);
+      loginEvidence = evaluateLoginOutcome(readJson(loginAuthOutcomePath), {
+        required: requireAuth,
+      });
       console.log(`\n✅ ${phase}: storageState refreshed for auth-state health.`);
     } else {
       console.log(`\n⚠️  ${phase}: storageState refresh failed during auth-state health check.`);
@@ -994,7 +1008,7 @@ async function ensureAuthStateHealth({
     selected.exists &&
     selected.fresh &&
     selected.hasSessionArtifacts &&
-    (!requireAuth || selected.hasAuthArtifacts)
+    (!requireAuth || (selected.hasAuthArtifacts && loginEvidence.healthy))
   );
   if (
     finalHealthy &&
@@ -1026,6 +1040,7 @@ async function ensureAuthStateHealth({
     selectedHasWafArtifacts: Boolean(selected && selected.hasWafArtifacts),
     selectedCookiesCount: selected ? selected.cookiesCount : 0,
     selectedOriginsCount: selected ? selected.originsCount : 0,
+    loginEvidence,
     healthy: finalHealthy,
     entries,
   };
@@ -2439,15 +2454,27 @@ async function runSuiteWithRetry({
         phase: 'before-casino-suite',
         requireAuth: true,
       });
+      const currentRunLoginInvalid = Boolean(
+        authStateHealthLatest.loginEvidence &&
+        authStateHealthLatest.loginEvidence.required &&
+        !authStateHealthLatest.loginEvidence.healthy
+      );
       if (!authStateHealthLatest.healthy) {
-        providerCasinoRecoveryNeeded = true;
+        if (!currentRunLoginInvalid) providerCasinoRecoveryNeeded = true;
         suiteEnv.PW_PROVIDER_FAST_FAIL_ON_UI_BLOCKED = '1';
         console.log(
-          '\n⚠️  Auth state is not healthy before casino suite; enabling provider fast-fail and forcing casino route recovery refresh.'
+          currentRunLoginInvalid
+            ? '\n⚠️  Current-run login did not establish auth; enabling provider fast-fail and skipping ineffective storageState refresh.'
+            : '\n⚠️  Auth state is not healthy before casino suite; enabling provider fast-fail and forcing casino route recovery refresh.'
         );
       }
 
-      if (autoSaveState && !process.env.CI && providerCasinoRecoveryNeeded) {
+      if (
+        autoSaveState &&
+        !process.env.CI &&
+        providerCasinoRecoveryNeeded &&
+        !currentRunLoginInvalid
+      ) {
         console.log(
           `\n⚠️  Casino suite pre-recovery: refreshing storageState with ${recoveryWarmupRoutesForSuite(
             suite.key

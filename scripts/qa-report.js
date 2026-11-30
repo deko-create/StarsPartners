@@ -151,6 +151,7 @@ const autotestReportDir = projectPaths.autotestReportDir;
 sanitizeArtifactTree(autotestReportDir);
 sanitizeArtifactTree(artifactsDir);
 sanitizeArtifactTree(path.join(projectPaths.artifactsDir, 'phase-test-results'));
+sanitizeArtifactTree(projectPaths.testResultsDir);
 const brandOutPath = path.join(autotestReportDir, `${brandSlug}.md`);
 const brandOutHtmlPath = path.join(autotestReportDir, `${brandSlug}.html`);
 const brandOutPdfPath = path.join(autotestReportDir, `${brandSlug}.pdf`);
@@ -1961,6 +1962,17 @@ const authStateHealthMd = authStateHealth
       )} |`,
       `| Selected Fresh | ${yesNo(authStateHealth.selectedFresh)} |`,
       `| Selected Session Artifacts | ${yesNo(authStateHealth.selectedHasSessionArtifacts)} |`,
+      `| Selected Auth Artifacts | ${yesNo(authStateHealth.selectedHasAuthArtifacts)} |`,
+      `| Current-run Login Evidence | ${yesNo(
+        authStateHealth.loginEvidence && authStateHealth.loginEvidence.healthy
+      )} |`,
+      `| Current-run Login Status | ${escapeMdCell(
+        (authStateHealth.loginEvidence && authStateHealth.loginEvidence.status) || '-'
+      )} |`,
+      `| Current-run Login Reason | ${escapeMdCell(
+        oneLine((authStateHealth.loginEvidence && authStateHealth.loginEvidence.reason) || '-') ||
+          '-'
+      )} |`,
       `| Selected Cookies/Origins | ${escapeMdCell(
         `${Number(authStateHealth.selectedCookiesCount || 0)}/${Number(
           authStateHealth.selectedOriginsCount || 0
@@ -3254,6 +3266,16 @@ const authStateHealthHtml = authStateHealth
                 {
                   label: 'Session Artifacts',
                   value: yesNo(authStateHealth.selectedHasSessionArtifacts),
+                },
+                {
+                  label: 'Auth Artifacts',
+                  value: yesNo(authStateHealth.selectedHasAuthArtifacts),
+                },
+                {
+                  label: 'Current-run Login',
+                  value: yesNo(
+                    authStateHealth.loginEvidence && authStateHealth.loginEvidence.healthy
+                  ),
                 },
                 {
                   label: 'Cookies/Origins',
