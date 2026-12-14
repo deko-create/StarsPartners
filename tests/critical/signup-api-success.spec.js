@@ -38,7 +38,7 @@ const SIGNIN_VALIDATION_TIMEOUT_MS = Number.parseInt(
 );
 const SIGNUP_UI_TIMEOUT_MS = Number.parseInt(process.env.PW_SIGNUP_UI_TIMEOUT_MS || '60000', 10);
 const SIGNUP_API_ATTEMPT_TIMEOUT_MS = Number.parseInt(
-  process.env.PW_SIGNUP_API_ATTEMPT_TIMEOUT_MS || '120000',
+  process.env.PW_SIGNUP_API_ATTEMPT_TIMEOUT_MS || '45000',
   10
 );
 

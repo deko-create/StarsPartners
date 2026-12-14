@@ -47,9 +47,10 @@ const TEST_MESSAGE =
 const REPLY_TIMEOUT_MS =
   Number.parseInt(process.env.PW_LIVE_CHAT_AUTH_REPLY_TIMEOUT || '45000', 10) || 45_000;
 const REQUIRE_REPLY = process.env.PW_LIVE_CHAT_AUTH_REQUIRE_REPLY === '1';
-const LIVE_CHAT_FRAME_URL_RE = /livechatinc|livechat|lc\.chat|chat-widget/i;
+const LIVE_CHAT_FRAME_URL_RE =
+  /livechatinc|livechat|lc\.chat|chat-widget|gist\.build|cloud\.gist|intercom/i;
 const LIVE_CHAT_IFRAME_SELECTOR =
-  'iframe[title*="livechat" i], iframe[src*="livechat" i], iframe[src*="lc.chat" i], iframe[name*="chat-widget" i]';
+  'iframe[title*="livechat" i], iframe[title*="chat" i], iframe[title*="intercom" i], iframe[src*="livechat" i], iframe[src*="lc.chat" i], iframe[src*="gist.build" i], iframe[name*="chat-widget" i], iframe[name*="intercom" i]';
 
 function pickAuthStatePath() {
   return pickBestAuthStatePath(AUTH_STATE_CANDIDATES);
@@ -83,6 +84,7 @@ async function waitForChatFrame(page, timeoutMs = 20_000) {
       async () => {
         frame =
           page.frame({ name: 'chat-widget' }) ||
+          page.frame({ name: 'intercom' }) ||
           page.frames().find((item) => {
             const frameName = typeof item.name === 'function' ? item.name() : '';
             const frameUrl = typeof item.url === 'function' ? item.url() : '';
@@ -99,6 +101,7 @@ async function waitForChatFrame(page, timeoutMs = 20_000) {
           if (hasLiveChatIframe) {
             frame =
               page.frame({ name: 'chat-widget' }) ||
+              page.frame({ name: 'intercom' }) ||
               page.frames().find((item) => {
                 const frameName = typeof item.name === 'function' ? item.name() : '';
                 const frameUrl = typeof item.url === 'function' ? item.url() : '';

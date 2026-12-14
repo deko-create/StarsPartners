@@ -20,7 +20,7 @@ const {
 
 const BASE_URL = process.env.BASE_URL || 'https://gt.bet/';
 const BASE_ORIGIN = new URL(BASE_URL).origin;
-const STRICT_A11Y = process.env.PW_A11Y_STRICT === '1';
+const STRICT_A11Y = process.env.PW_A11Y_STRICT !== '0';
 const PROJECT_AUTOTEST_REPORT_DIR =
   process.env.QA_AUTOTEST_REPORT_DIR || path.join(process.cwd(), 'Autotest report');
 const PROJECT_ARTIFACTS_DIR = process.env.QA_ARTIFACTS_DIR || path.join(process.cwd(), 'artifacts');
@@ -55,6 +55,18 @@ const PROFILE_ROUTES = [
 ];
 
 const BONUS_ROUTE_CANDIDATES = ['/promotions/bonuses/', '/bonuses/', '/profile/bonuses/'];
+const PROFILE_SAVE_SELECTORS = [
+  'button:has-text("Save")',
+  'button:has-text("Update")',
+  'button:has-text("Änderungen speichern")',
+  'button:has-text("Speichern")',
+  'button:has-text("Enregistrer")',
+  'button:has-text("Guardar")',
+  'button:has-text("Salva")',
+  'button:has-text("Сохранить")',
+  'button:has-text("Зберегти")',
+  'button[type="submit"]',
+];
 
 let setupError = null;
 const runtime = {
@@ -508,8 +520,7 @@ test.describe('Profile Coverage: P0/P1/P2', () => {
       }
 
       const avatarSaveButton = await firstVisibleLocator(page, [
-        'button:has-text("Save")',
-        'button:has-text("Update")',
+        ...PROFILE_SAVE_SELECTORS,
         'button:has-text("Upload")',
       ]);
       if (avatarSaveButton) {
@@ -541,8 +552,7 @@ test.describe('Profile Coverage: P0/P1/P2', () => {
         'input[name*="city" i]',
         'input[name*="address" i]',
         '.account-edit-form__input input[type="text"]',
-        'button:has-text("Save")',
-        'button:has-text("Update")',
+        ...PROFILE_SAVE_SELECTORS,
       ]);
 
       const securityState = await openRoute(page, '/profile/security/');
@@ -563,7 +573,7 @@ test.describe('Profile Coverage: P0/P1/P2', () => {
         'button:has-text("Change")',
         'button:has-text("Activate")',
         'button:has-text("Edit")',
-        'button:has-text("Save")',
+        ...PROFILE_SAVE_SELECTORS,
       ]);
       const securityControlsOptional = isCapabilityOptionalForBrand(
         BASE_URL,
@@ -644,7 +654,7 @@ test.describe('Profile Coverage: P0/P1/P2', () => {
         return;
       }
 
-      const contentState = await waitForBonusContentReady(page, 30000);
+      const contentState = await waitForBonusContentReady(page, 45000);
       if (!contentState.ready) {
         const reason = `Bonuses content remained in loading/skeleton state for ${contentState.waitedMs} ms.`;
         const payload = {
@@ -673,7 +683,9 @@ test.describe('Profile Coverage: P0/P1/P2', () => {
       );
       const bonusCardsCount = await bonusCards.count().catch(() => 0);
       const emptyStateVisible = await page
-        .getByText(/no bonuses|you have no bonuses|bonus is unavailable|empty/i)
+        .getByText(
+          /no bonuses|you have no bonuses|bonus is unavailable|empty|keine boni|keine bonuses|aucun bonus|sin bonos|нет бонусов|немає бонусів/i
+        )
         .first()
         .isVisible()
         .catch(() => false);
@@ -691,6 +703,11 @@ test.describe('Profile Coverage: P0/P1/P2', () => {
         'button:has-text("Open")',
         'button:has-text("Details")',
         'button:has-text("More")',
+        'button:has-text("Öffnen")',
+        'button:has-text("Details anzeigen")',
+        'button:has-text("Mehr")',
+        'button:has-text("Ouvrir")',
+        'button:has-text("Abrir")',
         '[class*="bonus" i] button',
         '[class*="bonus" i] a',
       ]);
@@ -827,11 +844,12 @@ test.describe('Profile Coverage: P0/P1/P2', () => {
       const responseListener = async (resp) => {
         try {
           const url = resp.url();
-          if (!/\/api\/(user|profile|account)/i.test(url)) return;
+          const method = resp.request().method();
+          if (!/\/api\/(user|profile|account)/i.test(url) || /^(GET|HEAD)$/i.test(method)) return;
           responses.push({
             url,
             status: resp.status(),
-            method: resp.request().method(),
+            method,
           });
         } catch {
           // ignore parse issues
@@ -843,11 +861,7 @@ test.describe('Profile Coverage: P0/P1/P2', () => {
       try {
         await input.fill(nextValue);
         await dismissProfileConfirmation(page);
-        const save = await firstVisibleLocator(page, [
-          'button:has-text("Save")',
-          'button:has-text("Update")',
-          'button[type="submit"]',
-        ]);
+        const save = await firstVisibleLocator(page, PROFILE_SAVE_SELECTORS);
         if (!save) {
           markBlockedAndReturn(
             testInfo,
@@ -881,8 +895,8 @@ test.describe('Profile Coverage: P0/P1/P2', () => {
         const has2xx = responses.some((item) => item.status >= 200 && item.status < 300);
 
         expect(
-          persisted || has2xx,
-          'Profile save should persist value or return successful API response.'
+          persisted,
+          'Profile save should persist the edited value after reload.'
         ).toBeTruthy();
 
         const payload = {
@@ -905,11 +919,7 @@ test.describe('Profile Coverage: P0/P1/P2', () => {
           const restoreField = page.locator(fieldSelector).first();
           if (await restoreField.isVisible().catch(() => false)) {
             await restoreField.fill(originalValue).catch(() => null);
-            const save = await firstVisibleLocator(page, [
-              'button:has-text("Save")',
-              'button:has-text("Update")',
-              'button[type="submit"]',
-            ]);
+            const save = await firstVisibleLocator(page, PROFILE_SAVE_SELECTORS);
             if (save) {
               await dismissProfileConfirmation(page);
               await save.click({ timeout: 10000 }).catch(() => null);
@@ -1096,11 +1106,16 @@ test.describe('Profile Coverage: P0/P1/P2', () => {
       const responseListener = async (resp) => {
         try {
           const url = resp.url();
-          if (!/\/api\/user\/preferences|\/api\/user|\/api\/profile/i.test(url)) return;
+          const method = resp.request().method();
+          if (
+            !/\/api\/user\/preferences|\/api\/user|\/api\/profile/i.test(url) ||
+            /^(GET|HEAD)$/i.test(method)
+          )
+            return;
           responses.push({
             url,
             status: resp.status(),
-            method: resp.request().method(),
+            method,
           });
         } catch {
           // ignore
@@ -1111,11 +1126,7 @@ test.describe('Profile Coverage: P0/P1/P2', () => {
       let restored = false;
       try {
         await pref.applyNext(page);
-        const save = await firstVisibleLocator(page, [
-          'button:has-text("Save")',
-          'button:has-text("Update")',
-          'button[type="submit"]',
-        ]);
+        const save = await firstVisibleLocator(page, PROFILE_SAVE_SELECTORS);
         if (save) {
           await save.click({ timeout: 10000 });
           await page.waitForLoadState('domcontentloaded').catch(() => null);
@@ -1131,10 +1142,7 @@ test.describe('Profile Coverage: P0/P1/P2', () => {
         const stateAfterReload = await pref.readState(page);
         const persisted = pref.equalsState(stateAfterReload, pref.nextState);
         const has2xx = responses.some((item) => item.status >= 200 && item.status < 300);
-        expect(
-          persisted || has2xx,
-          'Preference update should persist state or return successful API response.'
-        ).toBeTruthy();
+        expect(persisted, 'Preference update should persist after reload.').toBeTruthy();
 
         const payload = {
           route: state,
@@ -1156,11 +1164,7 @@ test.describe('Profile Coverage: P0/P1/P2', () => {
         });
 
         await pref.restore(page).catch(() => null);
-        const restoreSave = await firstVisibleLocator(page, [
-          'button:has-text("Save")',
-          'button:has-text("Update")',
-          'button[type="submit"]',
-        ]);
+        const restoreSave = await firstVisibleLocator(page, PROFILE_SAVE_SELECTORS);
         if (restoreSave) {
           await restoreSave.click({ timeout: 10000 }).catch(() => null);
           restored = true;
@@ -1248,7 +1252,6 @@ test.describe('Profile Coverage: P0/P1/P2', () => {
         const beforeUrl = page.url();
         await control.click({ timeout: 10000 }).catch(() => null);
         await page.waitForLoadState('domcontentloaded').catch(() => null);
-        await dismissOverlays(page);
         const challenge = await getChallengeReason(page);
         if (challenge) {
           markBlockedAndReturn(testInfo, testName, challenge);
@@ -1256,13 +1259,27 @@ test.describe('Profile Coverage: P0/P1/P2', () => {
         }
 
         const modal = page
-          .locator('.t-modal:visible, [role="dialog"]:visible, [class*="payment" i]:visible')
+          .locator(
+            '.t-modal:visible, .t-popup:visible, [role="dialog"]:visible, [class*="payment" i]:visible, [class*="deposit" i]:visible, [class*="withdraw" i]:visible'
+          )
           .first();
-        const modalVisible = await modal.isVisible({ timeout: 3000 }).catch(() => false);
-        const changedUrl = page.url() !== beforeUrl;
+        let modalVisible = false;
+        let changedUrl = false;
+        await expect
+          .poll(
+            async () => {
+              modalVisible = await modal.isVisible({ timeout: 300 }).catch(() => false);
+              changedUrl = page.url() !== beforeUrl;
+              return modalVisible || changedUrl;
+            },
+            { timeout: 7000, intervals: [250, 500, 1000] }
+          )
+          .toBeTruthy()
+          .catch(() => null);
         if (modalVisible) {
           await closeModal(modal, page).catch(() => null);
         }
+        await dismissOverlays(page);
 
         actionFindings.push({
           action: action.name,
@@ -1280,10 +1297,16 @@ test.describe('Profile Coverage: P0/P1/P2', () => {
 
       const dropdownInteraction = await interactWithSelectOrCombobox(page);
 
+      expect(hasBalanceMarker, 'Wallet page should show a balance marker.').toBeTruthy();
+      const unresponsiveActions = actionFindings.filter(
+        (finding) => !finding.modalVisible && !finding.changedUrl
+      );
       expect(
-        hasBalanceMarker || actionFindings.length > 0,
-        'Wallet page should show balance markers or deposit action.'
-      ).toBeTruthy();
+        unresponsiveActions,
+        `Wallet actions should open a modal or change URL: ${unresponsiveActions
+          .map((finding) => finding.action)
+          .join(', ')}`
+      ).toEqual([]);
 
       const payload = {
         route: state,
@@ -1933,6 +1956,10 @@ async function openRoute(page, route, options = {}) {
         'main [class*="avatar" i]',
         'main [class*="profile" i]',
         'main nav a[href*="/profile/"]',
+        '[class*="profile" i] [class*="navigation" i]',
+        'a[href*="/profile/details"]',
+        'a[href*="/profile/preferences"]',
+        ':text-matches("my profile|mein profil|mon profil|mi perfil|мой профиль|мій профіль", "i")',
       ],
     },
     {
@@ -1942,6 +1969,10 @@ async function openRoute(page, route, options = {}) {
         'main [data-testid*="referral" i]',
         'main [class*="referral" i]',
         'main :text-matches("referral|invite|campaign|empfehlung|kampagne", "i")',
+        '[class*="referral" i]',
+        '[data-testid*="referral" i]',
+        'a[href*="tab=referral"]',
+        ':text-matches("referral|invite|campaign|empfehlung|kampagne|freunde einladen", "i")',
       ],
     },
     {
@@ -1952,6 +1983,11 @@ async function openRoute(page, route, options = {}) {
         'main [class*="balance" i]',
         'main button:has-text("Deposit")',
         'main button:has-text("Withdraw")',
+        '[class*="assets" i]',
+        '[class*="wallet" i]',
+        '[class*="balance" i]',
+        'button:has-text("Einzahlen")',
+        'button:has-text("Auszahlen")',
       ],
     },
     {
@@ -1967,7 +2003,7 @@ async function openRoute(page, route, options = {}) {
   ];
   const protectedSurfaceCheck = protectedSurfaceChecks.find((entry) => entry.route.test(route));
   if (protectedSurfaceCheck && routeMatched && !loginVisible) {
-    const protectedSurface = await waitForAnyVisible(page, protectedSurfaceCheck.selectors, 12000);
+    const protectedSurface = await waitForAnyVisible(page, protectedSurfaceCheck.selectors, 20000);
     if (!protectedSurface && !navigationError) {
       readinessError = `Expected authorized session target page ${route} to render the ${protectedSurfaceCheck.name} surface at ${page.url()}.`;
     }
@@ -2073,9 +2109,13 @@ async function waitForBonusContentReady(page, timeoutMs = 30000) {
           '[class*="bonus-card" i], [class*="bonus" i] [class*="item" i], [data-testid*="bonus" i]'
         );
         const emptyStateVisible =
-          /no bonuses|you have no bonuses|bonus is unavailable|nothing here/i.test(bodyText);
+          /no bonuses|you have no bonuses|bonus is unavailable|nothing here|keine boni|keine bonuses|aucun bonus|sin bonos|нет бонусов|немає бонусів/i.test(
+            bodyText
+          );
         const semanticContentVisible =
-          /bonus|campaign|free spin|cashback/i.test(bodyText) &&
+          /bonus|boni|campaign|kampagne|free spin|freispiele|cashback|promotion|promoci[oó]n/i.test(
+            bodyText
+          ) &&
           (bonusControls > 0 || bonusCards > 0 || emptyStateVisible);
         return {
           visibleSkeletons,

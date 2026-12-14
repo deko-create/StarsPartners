@@ -58,6 +58,20 @@ function classifyBlockedType(description) {
 function isCriticalWafUrl(url) {
   const value = String(url || '');
   if (!/\/_nuxt\/|\/api\//i.test(value)) return false;
+  try {
+    const target = new URL(value);
+    const base = new URL(process.env.BASE_URL || 'https://gt.bet/');
+    const targetHost = target.hostname.replace(/^www\./i, '').toLowerCase();
+    const baseHost = base.hostname.replace(/^www\./i, '').toLowerCase();
+    const firstParty = targetHost === baseHost || targetHost.endsWith(`.${baseHost}`);
+    const supportedAuthProvider = targetHost === 'login.booms.now';
+    // Chat, analytics and other third-party endpoints frequently expose an
+    // `/api/` path. Their transport failures must not turn signup or another
+    // first-party flow into a false WAF/product block.
+    if (!firstParty && !supportedAuthProvider) return false;
+  } catch {
+    return false;
+  }
   if (NON_CRITICAL_WAF_URLS.some((re) => re.test(value))) return false;
   // Fonts and images can be genuine product defects, but they are not evidence
   // that Cloudflare blocked the application or that an auth flow is unusable.
@@ -1305,6 +1319,7 @@ async function waitForHomeContent(page) {
 module.exports = {
   assertNotCloudflare,
   createWafProbe,
+  isCriticalWafUrl,
   detectCloudflare,
   dismissOverlays,
   closeMobileNavigationOverlay,

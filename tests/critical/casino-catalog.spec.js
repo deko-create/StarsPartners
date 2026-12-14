@@ -253,7 +253,7 @@ async function collectCatalogEntries(page) {
         document.body;
       const links = Array.from(
         root.querySelectorAll(
-          '.t-game-item, a[href*="/casino/"], [class*="game-play" i], [class*="games-item" i], [class*="game-card" i]'
+          '.t-game-item, [class*="game-play" i], [class*="games-item" i], [class*="game-card" i], a[href*="?fun" i], a[href*="mode=real" i], a[href*="game" i][href*="/casino/" i]'
         )
       ).filter((node) => isVisible(node));
 
@@ -1132,8 +1132,15 @@ async function findGameActionButton(page, mode) {
       ? [
           'button:has-text("Try for Fun")',
           'a:has-text("Try for Fun")',
+          'button:has-text("Zum Spaß ausprobieren")',
+          'a:has-text("Zum Spaß ausprobieren")',
+          'button:has-text("Jouer pour le plaisir")',
+          'a:has-text("Jouer pour le plaisir")',
+          'button:has-text("Probar por diversión")',
+          'a:has-text("Probar por diversión")',
           '[data-testid*="demo" i]',
           '[href*="demo" i]',
+          '[href*="?fun" i]',
           'button[class*="demo" i]',
         ]
       : [
@@ -1148,8 +1155,15 @@ async function findGameActionButton(page, mode) {
       ? [
           'button:has-text("Try for Fun")',
           'a:has-text("Try for Fun")',
+          'button:has-text("Zum Spaß ausprobieren")',
+          'a:has-text("Zum Spaß ausprobieren")',
+          'button:has-text("Jouer pour le plaisir")',
+          'a:has-text("Jouer pour le plaisir")',
+          'button:has-text("Probar por diversión")',
+          'a:has-text("Probar por diversión")',
           '[data-testid*="demo" i]',
           '[href*="demo" i]',
+          '[href*="?fun" i]',
         ]
       : [
           'button:has-text("Play")',
@@ -1232,7 +1246,8 @@ async function findGameActionButton(page, mode) {
       .replace(/\s+/g, ' ')
       .trim();
     const hrefHint = (await button.getAttribute('href').catch(() => '')) || '';
-    if (mode === 'real' && /try for fun|demo/i.test(`${buttonText} ${hrefHint}`)) continue;
+    if (mode === 'real' && hasDemoHint(`${buttonText} ${hrefHint}`)) continue;
+    const selectedCardHref = hrefHint || cardHref;
     return {
       found: true,
       reason: null,
@@ -1240,8 +1255,8 @@ async function findGameActionButton(page, mode) {
       cardIndex: i,
       buttonText,
       cardTitle,
-      cardHref,
-      cardKey: `${cardHref || cardTitle || `card-${i + 1}`}`.toLowerCase(),
+      cardHref: selectedCardHref,
+      cardKey: `${selectedCardHref || cardTitle || `card-${i + 1}`}`.toLowerCase(),
       cardProvider: (cardMeta && cardMeta.dataProvider) || parsedHrefIdentity.provider || '',
       cardSlug: (cardMeta && cardMeta.dataSlug) || parsedHrefIdentity.slug || '',
       cardGameId: (cardMeta && cardMeta.dataId) || parsedHrefIdentity.gameId || '',
@@ -1258,7 +1273,7 @@ async function findGameActionButton(page, mode) {
       .replace(/\s+/g, ' ')
       .trim();
     const hrefHint = (await globalFallbackButton.getAttribute('href').catch(() => '')) || '';
-    if (!(mode === 'real' && /try for fun|demo/i.test(`${buttonText} ${hrefHint}`))) {
+    if (!(mode === 'real' && hasDemoHint(`${buttonText} ${hrefHint}`))) {
       return {
         found: true,
         reason: null,
@@ -1285,7 +1300,9 @@ async function findGameActionButton(page, mode) {
 }
 
 function hasDemoHint(value) {
-  return /demo|try\s*for\s*fun|free\s*play|mode=demo|play-for-fun/i.test(String(value || ''));
+  return /demo|try\s*for\s*fun|free\s*play|mode=demo|play-for-fun|[?&]fun(?:[=&]|$)|zum\s+spa(?:ß|ss)\s+ausprobieren|jouer\s+pour\s+le\s+plaisir|probar\s+por\s+diversi[oó]n/i.test(
+    String(value || '')
+  );
 }
 
 function hasRealHint(value) {

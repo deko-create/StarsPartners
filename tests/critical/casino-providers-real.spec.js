@@ -3296,23 +3296,34 @@ async function clickAndCaptureLaunch(context, page, button) {
 async function inspectGameHealth(targetPage) {
   await targetPage.waitForLoadState('domcontentloaded').catch(() => null);
   await waitForUiSettled(targetPage, 2500);
-
-  const challenge = await getChallengeReasonAfterSettle(targetPage);
-  const errorVisible = await targetPage
-    .getByText(/error|failed|forbidden|not available|something went wrong|maintenance|not found/i)
-    .first()
-    .isVisible({ timeout: 600 })
-    .catch(() => false);
-  const surfaceLocator = await firstVisibleLocator(targetPage, [
-    'canvas',
-    'iframe[src*="game" i]',
-    'iframe[src*="casino" i]',
-    'iframe[src*="slot" i]',
-    'iframe[src]:not([src=""]):not([src*="livechat" i])',
-    '[class*="game-container" i]',
-    'main [id*="game" i]',
-    'video',
-  ]);
+  const timeoutMs = Math.max(
+    2500,
+    Number.parseInt(process.env.PW_PROVIDER_SURFACE_TIMEOUT_MS || '8000', 10) || 8000
+  );
+  const deadline = Date.now() + timeoutMs;
+  let challenge = null;
+  let errorVisible = false;
+  let surfaceLocator = null;
+  do {
+    challenge = await getChallengeReasonAfterSettle(targetPage);
+    errorVisible = await targetPage
+      .getByText(/error|failed|forbidden|not available|something went wrong|maintenance|not found/i)
+      .first()
+      .isVisible({ timeout: 250 })
+      .catch(() => false);
+    surfaceLocator = await firstVisibleLocator(targetPage, [
+      'canvas',
+      'iframe[src*="game" i]',
+      'iframe[src*="casino" i]',
+      'iframe[src*="slot" i]',
+      'iframe[src]:not([src=""]):not([src*="livechat" i]):not([src*="intercom" i]):not([src*="gist.build" i])',
+      '[class*="game-container" i]',
+      'main [id*="game" i]',
+      'video',
+    ]);
+    if (challenge || errorVisible || surfaceLocator || Date.now() >= deadline) break;
+    await sleep(400);
+  } while (Date.now() < deadline);
   const surfaceVisible = Boolean(surfaceLocator);
   const surfaceMeta = surfaceLocator
     ? await surfaceLocator

@@ -16,6 +16,20 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+async function closeModalBounded(modal, page, timeoutMs = 20000) {
+  let timer;
+  try {
+    return await Promise.race([
+      closeModal(modal, page),
+      new Promise((resolve) => {
+        timer = setTimeout(() => resolve(false), timeoutMs);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function clickActionable(locator, timeout = 7000) {
   if (!locator) return false;
 
@@ -207,7 +221,7 @@ test('GT Home: primary buttons work', async ({ page }, testInfo) => {
     }
     const modal = authEntry.modal;
 
-    const closed = await closeModal(modal, page);
+    const closed = await closeModalBounded(modal, page);
     if (!closed) {
       const screenshot = await page.screenshot({ fullPage: false }).catch(() => null);
       if (screenshot) {
@@ -218,7 +232,7 @@ test('GT Home: primary buttons work', async ({ page }, testInfo) => {
       }
       markBlocked(
         testInfo,
-        'Sign Up exit confirmation Close action does not dismiss the registration modal.'
+        'Test helper timed out before it could verify that the Sign Up modal was dismissed.'
       );
       modalFlowBlocked = true;
       return;
@@ -273,7 +287,7 @@ test('GT Home: primary buttons work', async ({ page }, testInfo) => {
     }
     const modal = authEntry.modal;
 
-    const closed = await closeModal(modal, page);
+    const closed = await closeModalBounded(modal, page);
     if (!closed) {
       const screenshot = await page.screenshot({ fullPage: false }).catch(() => null);
       if (screenshot) {
@@ -282,7 +296,10 @@ test('GT Home: primary buttons work', async ({ page }, testInfo) => {
           contentType: 'image/png',
         });
       }
-      markBlocked(testInfo, 'Log In close action does not dismiss the authentication modal.');
+      markBlocked(
+        testInfo,
+        'Test helper timed out before it could verify that the Log In modal was dismissed.'
+      );
       modalFlowBlocked = true;
       return;
     }

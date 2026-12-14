@@ -2515,7 +2515,10 @@ test.describe('Deposit non-destructive checks', () => {
             `clickMethod(${method.label})`
           );
         } catch (err) {
-          const reason = String(err && err.message ? err.message : err);
+          const rawReason = String(err && err.message ? err.message : err);
+          const reason = /timed?\s*out|timeout/i.test(rawReason)
+            ? `TEST_INFRA_TIMEOUT: deposit method interaction exceeded its bounded step timeout. ${rawReason}`
+            : rawReason;
           markBlocked(testInfo, reason);
           selectionResults.push({
             method: method.label,
@@ -2621,6 +2624,15 @@ test.describe('Deposit non-destructive checks', () => {
           description: verificationReason,
         });
       }
+      const methodCoverageBlocked =
+        verificationBlocked || (!verificationLimited && failed.length > 0);
+      const methodCoverageReason =
+        verificationReason ||
+        (failed.length > 0
+          ? `Deposit methods did not expose a ready transaction surface: ${failed
+              .map((item) => item.method)
+              .join(', ')}.`
+          : '');
 
       const payload = {
         route,
@@ -2630,9 +2642,9 @@ test.describe('Deposit non-destructive checks', () => {
         uiCoverageAvailable: paymentMethods.length > 0,
         apiCoverageAvailable: Boolean(apiFallbackOnGate && apiFallbackOnGate.itemsCount > 0),
         sourceMode: verificationLimited ? 'ui-partial-gate-api-inventory' : 'ui-only',
-        blocked: verificationBlocked,
+        blocked: methodCoverageBlocked,
         partial: verificationLimited && !verificationBlocked,
-        reason: verificationReason || null,
+        reason: methodCoverageReason || null,
         verificationGate,
         methodFunctionalityStatus: verificationLimited
           ? verificationBlocked

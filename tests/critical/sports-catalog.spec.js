@@ -1443,19 +1443,26 @@ test.describe('Sports Coverage: interactions + diagnostics', () => {
               .locator('[data-editor-id="mobileSportButton"]')
               .filter({ has: page.locator(`[data-cy="${item.dataCy}"]`) })
               .first();
-        const locator =
-          ((await stableControl.isVisible({ timeout: 1200 }).catch(() => false))
-            ? stableControl
-            : null) ||
-          (await firstVisibleLocator(page, [
-            ...routeSelectors,
-            `a[href*="/sports/?bt-path="]:has-text("${item.label}")`,
-            `button:has-text("${item.label}")`,
-          ])) ||
-          (await firstVisibleTextLocator(page, [
-            sportWithCount,
-            new RegExp(`^${item.label}$`, 'i'),
-          ]));
+        let locator = null;
+        const locatorDeadline = Date.now() + 7000;
+        do {
+          locator =
+            ((await stableControl.isVisible({ timeout: 500 }).catch(() => false))
+              ? stableControl
+              : null) ||
+            (await firstVisibleLocator(page, [
+              ...routeSelectors,
+              `[data-cy="${item.dataCy}"]`,
+              `a[href*="/sports/?bt-path="]:has-text("${item.label}")`,
+              `button:has-text("${item.label}")`,
+            ])) ||
+            (await firstVisibleTextLocator(page, [
+              sportWithCount,
+              new RegExp(`^${item.label}$`, 'i'),
+            ]));
+          if (locator || Date.now() >= locatorDeadline) break;
+          await sleep(350);
+        } while (Date.now() < locatorDeadline);
 
         if (!locator) {
           findings.push({
@@ -2206,7 +2213,9 @@ test.describe('Sports Coverage: interactions + diagnostics', () => {
       const optionalCapabilityErrors = betBuilderUiVisible
         ? []
         : responseErrors.filter((row) => isOptionalBetBuilder404(row));
-      const authProbeErrors = responseErrors.filter((row) => isNonCriticalBackgroundError(row));
+      const backgroundProbeErrors = responseErrors.filter((row) =>
+        isNonCriticalBackgroundError(row)
+      );
       const fontAssetErrors = responseErrors.filter(
         (row) => row.resourceType === 'font' || /\.(?:woff2?|ttf|otf|eot)(?:\?|$)/i.test(row.url)
       );
@@ -2252,10 +2261,21 @@ test.describe('Sports Coverage: interactions + diagnostics', () => {
           description: `${optionalCapabilityErrors.length} BetBuilder capability request(s) returned 404. The UI does not expose Bet Builder, but the frontend still requests its configuration.`,
         });
       }
-      if (authProbeErrors.length > 0) {
+      if (backgroundProbeErrors.length > 0) {
+        const endpoints = Array.from(
+          new Set(
+            backgroundProbeErrors.map((row) => {
+              try {
+                return new URL(row.url).pathname;
+              } catch {
+                return String(row.url || 'unknown endpoint');
+              }
+            })
+          )
+        );
         testInfo.annotations.push({
           type: 'product-warning',
-          description: `${authProbeErrors.length} background /api/auth/user probe(s) returned 400/403 while the authorized sports UI remained usable.`,
+          description: `${backgroundProbeErrors.length} non-critical background request(s) returned 400/403 while the authorized Sports UI remained usable: ${endpoints.join(', ')}.`,
         });
       }
       if (fontAssetErrors.length > 0) {
@@ -2303,7 +2323,7 @@ test.describe('Sports Coverage: interactions + diagnostics', () => {
           responseErrors: responseErrors.length,
           ignored403: ignored.length,
           optionalCapabilityErrors: optionalCapabilityErrors.length,
-          authProbeErrors: authProbeErrors.length,
+          backgroundProbeErrors: backgroundProbeErrors.length,
           fontAssetErrors: fontAssetErrors.length,
           betBuilderUiVisible,
           criticalHttp: criticalHttp.length,
@@ -2319,7 +2339,7 @@ test.describe('Sports Coverage: interactions + diagnostics', () => {
         responseErrors,
         ignored403: ignored,
         optionalCapabilityErrors,
-        authProbeErrors,
+        backgroundProbeErrors,
         fontAssetErrors,
         criticalHttp,
         failedRequests,

@@ -1225,7 +1225,12 @@ async function selectLanguageByLabel(page, trigger, targetLabel) {
     const option = locator.nth(i);
     const text = compactText(await option.innerText().catch(() => ''));
     if (text.toLowerCase() !== targetLower) continue;
-    await option.click({ timeout: 7000 });
+    const clicked = await clickLocatorRobust(page, option, {
+      timeout: 7000,
+      waitForNavigation: true,
+      settleTimeout: 2200,
+    });
+    if (!clicked) throw new Error(`Language option "${targetLabel}" did not accept the click.`);
     await page.waitForLoadState('domcontentloaded').catch(() => null);
     await waitForUiSettled(page, 2200);
     return {
@@ -2372,13 +2377,38 @@ test.describe('Sidebar Matrix', () => {
           .catch(() => '')
       );
       payload.cookiesAfterSwitch = await readLocaleCookies();
+      payload.afterSwitchUrl = page.url();
 
-      const reopenAfterReload = await waitForSidebarReady(page, '/', {
-        routeRetries: 1,
-        navigationTimeoutMs: 12000,
-        bodyVisibleTimeoutMs: 8000,
-        readyTimeoutMs: 18000,
-      });
+      let reloadError = '';
+      const reloadResponse = await page
+        .reload({ waitUntil: 'domcontentloaded', timeout: 12000 })
+        .catch((error) => {
+          reloadError = String(error && error.message ? error.message : error);
+          return null;
+        });
+      await page
+        .locator('body')
+        .first()
+        .waitFor({ state: 'visible', timeout: 8000 })
+        .catch(() => null);
+      await dismissOverlays(page);
+      await expandSidebarIfCollapsed(page).catch(() => false);
+      const reloadChallenge = await getChallengeReason(page, reloadError);
+      const hydrated = reloadChallenge
+        ? { ready: false }
+        : await waitForSidebarContentHydrated(page, 18000);
+      const reopenAfterReload = {
+        ok: !reloadChallenge && Boolean(hydrated && hydrated.ready),
+        challenge:
+          reloadChallenge ||
+          (hydrated && hydrated.ready
+            ? ''
+            : reloadError || 'Sidebar did not hydrate after reload.'),
+        status: reloadResponse ? reloadResponse.status() : 0,
+        url: page.url(),
+        title: compactText(await page.title().catch(() => '')),
+        route: new URL(payload.afterSwitchUrl).pathname,
+      };
       payload.reopenAfterReload = reopenAfterReload;
 
       if (!reopenAfterReload.ok) {

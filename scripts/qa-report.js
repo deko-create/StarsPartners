@@ -1924,12 +1924,22 @@ const depositSummary = summarizeDepositArtifact(depositArtifact);
 const depositInventoryCoverageBlocked = Boolean(
   depositInventoryArtifact && depositInventoryArtifact.blocked
 );
-const depositMethodCoverageBlocked = Boolean(depositArtifact && depositArtifact.blocked);
+const depositMethodCoverageBlocked = Boolean(
+  depositArtifact &&
+  (depositArtifact.blocked ||
+    depositSummary.readyCount < depositSummary.checkedCount ||
+    /broken|not-ready|not-verifiable/i.test(
+      String(depositArtifact.methodFunctionalityStatus || '')
+    ))
+);
 const depositInventoryCoverageReason = blockedReasonText(
   (depositInventoryArtifact && depositInventoryArtifact.reason) || ''
 );
 const depositMethodCoverageReason = blockedReasonText(
-  (depositArtifact && depositArtifact.reason) || ''
+  (depositArtifact && depositArtifact.reason) ||
+    (depositMethodCoverageBlocked
+      ? `${depositSummary.readyCount}/${depositSummary.checkedCount} checked deposit methods exposed a ready transaction surface.`
+      : '')
 );
 const authStateHealthEntriesMd =
   authStateHealth && Array.isArray(authStateHealth.entries) && authStateHealth.entries.length
