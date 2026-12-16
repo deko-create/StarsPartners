@@ -255,6 +255,14 @@ async function installSigninEmailPatch(page, email, testInfo) {
 }
 
 function isAuthLikeResponse(url, method) {
+  try {
+    const parsed = new URL(url);
+    if (/(^|\.)login\.booms\.now$/i.test(parsed.hostname) && method === 'POST') {
+      return true;
+    }
+  } catch {
+    // Continue with the first-party API matcher below.
+  }
   if (method !== 'POST') return false;
   const authNamespace = /\/api\/(auth|user|account|session)\//i.test(url);
   const loginIntent = /(sign-?in|log-?in|signin|login|token|session|otp|code)/i.test(url);
@@ -1557,6 +1565,24 @@ test('Log In flow: auth request is handled correctly', async ({ browser }, testI
         return;
       }
       if (hasRealCreds && authResponses.length === 0) {
+        const externalSession = await probeCurrentAuthState(page);
+        if (externalSession.authorized) {
+          loginOutcome.savedAuthStates = await persistAuthStates(page.context());
+          loginOutcome.status = 'passed-external-sso';
+          loginOutcome.reason =
+            'External SSO established an authorized session without a first-party auth API response.';
+          updatePlayerLoginValidation({
+            creds,
+            status: 'password-signin-ok',
+            method: 'external-sso-ui',
+            reason: loginOutcome.reason,
+          });
+          testInfo.annotations.push({
+            type: 'login',
+            description: loginOutcome.reason,
+          });
+          return;
+        }
         const reason =
           'Login submission emitted no observable auth request; authorized coverage is setup-blocked and cannot be evaluated as a product failure.';
         loginOutcome.status = 'blocked-test-infra';

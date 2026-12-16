@@ -60,3 +60,13 @@ test('Casho guest Intercom chat is covered instead of treated as optional', () =
   );
   assert.equal(isCapabilityOptionalForBrand('https://casho.bet/', 'guestLiveChatPreChat'), false);
 });
+
+test('Likes authorized support route is not required to expose an embedded chat composer', () => {
+  const reason = 'Live chat frame did not appear for authorized user.';
+
+  assert.equal(inferCapabilityFromBlockedReason(reason), 'authorizedLiveChatComposer');
+  assert.equal(
+    isCapabilityOptionalForBrand('https://likes.bet/', 'authorizedLiveChatComposer'),
+    true
+  );
+});

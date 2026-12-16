@@ -80,6 +80,7 @@ const BRAND_CAPABILITIES = {
       guestLiveChatWidgetStates: true,
       guestLiveChatPreChat: true,
       profileBonusDetails: true,
+      authorizedLiveChatComposer: true,
       sidebarLanguageMatrix: true,
       sportsEventDetails: true,
       contractOpenApiSchemas: true,

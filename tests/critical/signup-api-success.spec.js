@@ -201,6 +201,30 @@ function assertSignupApiResponse(signupApi) {
   ).toBeTruthy();
 }
 
+function isSuccessfulSignupResponse(signupApi) {
+  if (!signupApi || Number(signupApi.status) !== 200) return false;
+  const body = signupApi.body;
+  return Boolean(
+    body &&
+    typeof body === 'object' &&
+    Number.isFinite(Number(body.userId)) &&
+    Number(body.userId) > 0 &&
+    typeof body.token === 'string' &&
+    body.token.length >= 10
+  );
+}
+
+function selectSignupResponse({ fallbackSignup, signupApiResponses }) {
+  if (isSuccessfulSignupResponse(fallbackSignup)) return fallbackSignup;
+  const responses = Array.isArray(signupApiResponses) ? signupApiResponses : [];
+  return (
+    [...responses].reverse().find(isSuccessfulSignupResponse) ||
+    responses.at(-1) ||
+    fallbackSignup ||
+    null
+  );
+}
+
 async function validateSigninAfterSignup({ page, data, signupToken, testInfo }) {
   const signupProfileEmail = await fetchProfileEmailByToken(page, signupToken);
   if (!SIGNIN_VALIDATION_ENABLED) {
@@ -487,6 +511,12 @@ test('Sign Up: successful registration creates player', async ({ page }, testInf
         });
         return;
       }
+
+      // The API-first probe is only a bounded fallback attempt. Its 403 must
+      // not be reused later as proof that the external SSO UI failed because
+      // of WAF; collect fresh evidence for the UI branch instead.
+      wafProbe.blocked.length = 0;
+      wafProbe.failed.length = 0;
     }
 
     await withTimeout(
@@ -658,7 +688,10 @@ test('Sign Up: successful registration creates player', async ({ page }, testInf
       return;
     }
 
-    const signupApi = fallbackSignup || signupApiResponses.at(-1);
+    // The API-first attempt can time out while the subsequent UI flow creates
+    // the player successfully. Prefer a confirmed successful response instead
+    // of letting the stale failed fallback override the UI evidence.
+    const signupApi = selectSignupResponse({ fallbackSignup, signupApiResponses });
     assertSignupApiResponse(signupApi);
 
     await persistRegistrationWithValidation({

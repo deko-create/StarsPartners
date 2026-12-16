@@ -655,11 +655,18 @@ function collectNetworkFromJson(value, list, sourceLabel) {
 
 function pickPrimaryNetwork(candidates) {
   if (!Array.isArray(candidates) || candidates.length === 0) return null;
-  const highPriority = candidates.find(
+  const operationalCandidates = candidates.filter(
+    (item) =>
+      !/(?:dequeuniversity\.com|w3\.org|developer\.mozilla\.org|playwright\.dev)(?:\/|$)/i.test(
+        String((item && item.url) || '')
+      )
+  );
+  if (operationalCandidates.length === 0) return null;
+  const highPriority = operationalCandidates.find(
     (item) =>
       (typeof item.status === 'number' && item.status >= 400) || item.errorText || item.consoleError
   );
-  return highPriority || candidates[0];
+  return highPriority || operationalCandidates[0];
 }
 
 function escapeHtml(value) {

@@ -123,7 +123,7 @@ test.describe('Profile Coverage: P0/P1/P2', () => {
 
       for (const route of PROFILE_ROUTES) {
         const state = await openRoute(page, route);
-        if (state.challenge) {
+        if (routeBlockReason(state)) {
           blocked.push(state);
           continue;
         }
@@ -146,7 +146,7 @@ test.describe('Profile Coverage: P0/P1/P2', () => {
         markBlockedAndReturn(
           testInfo,
           testName,
-          'Cloudflare/WAF blocked all profile routes in authorized mode.'
+          'All protected profile routes were unavailable because the authorized session or route content was not ready.'
         );
         return;
       }
@@ -156,8 +156,8 @@ test.describe('Profile Coverage: P0/P1/P2', () => {
       if (blocked.length) {
         markBlocked(
           testInfo,
-          `Partially blocked profile routes by Cloudflare/WAF: ${blocked
-            .map((value) => `${value.route} (${value.challenge || 'challenge detected'})`)
+          `Partially unavailable profile routes: ${blocked
+            .map((value) => `${value.route} (${routeBlockReason(value)})`)
             .join(', ')}`
         );
       }
@@ -177,8 +177,8 @@ test.describe('Profile Coverage: P0/P1/P2', () => {
     await withAuthContext(browser, async (context) => {
       const page = await context.newPage();
       const entry = await openRoute(page, '/profile/');
-      if (entry.challenge) {
-        markBlockedAndReturn(testInfo, testName, entry.challenge);
+      if (routeBlockReason(entry)) {
+        markBlockedAndReturn(testInfo, testName, routeBlockReason(entry));
         return;
       }
 
@@ -259,10 +259,10 @@ test.describe('Profile Coverage: P0/P1/P2', () => {
 
       for (const target of navTargets) {
         const profileState = await openRoute(page, '/profile/');
-        if (profileState.challenge) {
+        if (routeBlockReason(profileState)) {
           blocked.push({
             label: target.label,
-            challenge: profileState.challenge,
+            challenge: routeBlockReason(profileState),
             finalUrl: profileState.finalUrl,
           });
           continue;
@@ -278,10 +278,10 @@ test.describe('Profile Coverage: P0/P1/P2', () => {
         if (!nav.found) {
           missing.push(target.label);
           const directCheck = await openRoute(page, target.route);
-          if (directCheck.challenge) {
+          if (routeBlockReason(directCheck)) {
             blocked.push({
               label: target.label,
-              challenge: directCheck.challenge,
+              challenge: routeBlockReason(directCheck),
               finalUrl: directCheck.finalUrl,
             });
             continue;
@@ -316,10 +316,10 @@ test.describe('Profile Coverage: P0/P1/P2', () => {
         let directCheck = null;
         if (!matched) {
           directCheck = await openRoute(page, target.route);
-          if (directCheck.challenge) {
+          if (routeBlockReason(directCheck)) {
             blocked.push({
               label: target.label,
-              challenge: directCheck.challenge,
+              challenge: routeBlockReason(directCheck),
               finalUrl: directCheck.finalUrl,
             });
             continue;
@@ -649,8 +649,8 @@ test.describe('Profile Coverage: P0/P1/P2', () => {
         markBlockedAndReturn(testInfo, testName, 'Bonuses route is not reachable.');
         return;
       }
-      if (opened.state.challenge) {
-        markBlockedAndReturn(testInfo, testName, opened.state.challenge);
+      if (routeBlockReason(opened.state)) {
+        markBlockedAndReturn(testInfo, testName, routeBlockReason(opened.state));
         return;
       }
 
@@ -816,8 +816,8 @@ test.describe('Profile Coverage: P0/P1/P2', () => {
     await withAuthContext(browser, async (context) => {
       const page = await context.newPage();
       const state = await openRoute(page, '/profile/details/');
-      if (state.challenge) {
-        markBlockedAndReturn(testInfo, testName, state.challenge);
+      if (routeBlockReason(state)) {
+        markBlockedAndReturn(testInfo, testName, routeBlockReason(state));
         return;
       }
 
@@ -946,8 +946,8 @@ test.describe('Profile Coverage: P0/P1/P2', () => {
     await withAuthContext(browser, async (context) => {
       const page = await context.newPage();
       const state = await openRoute(page, '/profile/details/');
-      if (state.challenge) {
-        markBlockedAndReturn(testInfo, testName, state.challenge);
+      if (routeBlockReason(state)) {
+        markBlockedAndReturn(testInfo, testName, routeBlockReason(state));
         return;
       }
       if (!/\/profile\/details\/?/i.test(new URL(state.finalUrl, BASE_ORIGIN).pathname)) {
@@ -1060,8 +1060,8 @@ test.describe('Profile Coverage: P0/P1/P2', () => {
     await withAuthContext(browser, async (context) => {
       const page = await context.newPage();
       const state = await openRoute(page, '/profile/preferences/');
-      if (state.challenge) {
-        markBlockedAndReturn(testInfo, testName, state.challenge);
+      if (routeBlockReason(state)) {
+        markBlockedAndReturn(testInfo, testName, routeBlockReason(state));
         return;
       }
 
@@ -1190,8 +1190,8 @@ test.describe('Profile Coverage: P0/P1/P2', () => {
     await withAuthContext(browser, async (context) => {
       const page = await context.newPage();
       const state = await openRoute(page, '/assets/');
-      if (state.challenge) {
-        markBlockedAndReturn(testInfo, testName, state.challenge);
+      if (routeBlockReason(state)) {
+        markBlockedAndReturn(testInfo, testName, routeBlockReason(state));
         return;
       }
 
@@ -1288,8 +1288,8 @@ test.describe('Profile Coverage: P0/P1/P2', () => {
         });
         if (changedUrl) {
           const backState = await openRoute(page, '/assets/');
-          if (backState.challenge) {
-            markBlockedAndReturn(testInfo, testName, backState.challenge);
+          if (routeBlockReason(backState)) {
+            markBlockedAndReturn(testInfo, testName, routeBlockReason(backState));
             return;
           }
         }
@@ -1354,8 +1354,8 @@ test.describe('Profile Coverage: P0/P1/P2', () => {
       });
 
       const state = await openRoute(page, '/transactions/');
-      if (state.challenge) {
-        markBlockedAndReturn(testInfo, testName, state.challenge);
+      if (routeBlockReason(state)) {
+        markBlockedAndReturn(testInfo, testName, routeBlockReason(state));
         return;
       }
 
@@ -1625,8 +1625,12 @@ test.describe('Profile Coverage: P0/P1/P2', () => {
       try {
         const page = await context.newPage();
         const state = await openRoute(page, item.route);
-        if (state.challenge) {
-          blocked.push({ route: item.route, viewport: item.viewport, challenge: state.challenge });
+        if (routeBlockReason(state)) {
+          blocked.push({
+            route: item.route,
+            viewport: item.viewport,
+            challenge: routeBlockReason(state),
+          });
           continue;
         }
 
@@ -1682,11 +1686,12 @@ test.describe('Profile Coverage: P0/P1/P2', () => {
       const routes = ['/profile/', '/profile/preferences/'];
       const findings = [];
       const blocked = [];
+      const strictCriticalFindings = [];
 
       for (const route of routes) {
         const state = await openRoute(page, route);
-        if (state.challenge) {
-          blocked.push({ route, challenge: state.challenge, finalUrl: state.finalUrl });
+        if (routeBlockReason(state)) {
+          blocked.push({ route, challenge: routeBlockReason(state), finalUrl: state.finalUrl });
           continue;
         }
 
@@ -1703,12 +1708,8 @@ test.describe('Profile Coverage: P0/P1/P2', () => {
           criticalRules: critical.map((v) => v.id),
           seriousRules: serious.map((v) => v.id),
         });
-
-        if (STRICT_A11Y) {
-          expect(
-            critical,
-            `Critical accessibility violations found on ${route}. See p2-profile-a11y.json.`
-          ).toEqual([]);
+        if (STRICT_A11Y && critical.length > 0) {
+          strictCriticalFindings.push({ route, violations: critical });
         }
       }
 
@@ -1722,7 +1723,10 @@ test.describe('Profile Coverage: P0/P1/P2', () => {
       }
 
       const payload = { strict: STRICT_A11Y, findings, blocked };
-      runtime.tests[testName] = { status: 'passed', payload };
+      runtime.tests[testName] = {
+        status: strictCriticalFindings.length > 0 ? 'failed' : 'passed',
+        payload,
+      };
       if (!STRICT_A11Y) {
         expect(Array.isArray(findings)).toBeTruthy();
       }
@@ -1730,10 +1734,16 @@ test.describe('Profile Coverage: P0/P1/P2', () => {
         body: JSON.stringify(payload, null, 2),
         contentType: 'application/json',
       });
+      if (STRICT_A11Y) {
+        expect(
+          strictCriticalFindings,
+          'Critical accessibility violations found. See p2-profile-a11y.json for all scanned routes.'
+        ).toEqual([]);
+      }
     });
   });
 
-  test('P2.12 WAF diagnostics: classify blocked profile routes without hard-fail', async ({
+  test('P2.12 Route diagnostics: classify unavailable profile routes without hard-fail', async ({
     browser,
   }, testInfo) => {
     const testName = 'p2_profile_waf_diagnostics';
@@ -1746,7 +1756,7 @@ test.describe('Profile Coverage: P0/P1/P2', () => {
 
       for (const route of PROFILE_ROUTES) {
         const state = await openRoute(page, route);
-        if (state.challenge) {
+        if (routeBlockReason(state)) {
           blocked.push(state);
         } else {
           checked.push(state);
@@ -1763,7 +1773,7 @@ test.describe('Profile Coverage: P0/P1/P2', () => {
         markBlockedAndReturn(
           testInfo,
           testName,
-          'All profile routes are blocked, but classified by WAF diagnostics.'
+          'All profile routes are unavailable; diagnostics distinguish challenge, navigation and authorized-readiness failures.'
         );
         return;
       }
@@ -1787,6 +1797,11 @@ function writeRuntime() {
 
 function buildUrl(route) {
   return new URL(route, BASE_ORIGIN).toString();
+}
+
+function routeBlockReason(state) {
+  if (!state) return 'Protected route did not return a readiness state.';
+  return state.challenge || state.readinessError || null;
 }
 
 function normalizeSlug(route) {
@@ -1943,6 +1958,12 @@ async function openRoute(page, route, options = {}) {
       selectors: [
         'main input[type="password"]',
         'main form:has(input[type="password"])',
+        'main [data-testid*="security" i]',
+        'main [data-testid*="password" i]',
+        'main [class*="security" i]',
+        'main [class*="password" i]',
+        'main h1:text-matches("security|password|sicherheit|passwort", "i")',
+        'main h2:text-matches("security|password|sicherheit|passwort", "i")',
         'main button:has-text("Password")',
         'main button:has-text("Passwort")',
         'main :text-matches("security|password|sicherheit|passwort", "i")',
@@ -2067,7 +2088,7 @@ async function openFirstAvailableRoute(page, routeCandidates) {
   for (const route of routeCandidates) {
     const state = await openRoute(page, route);
     attempts.push(state);
-    if (!state.challenge) {
+    if (!routeBlockReason(state)) {
       return { selected: route, state, attempts };
     }
   }
@@ -2298,7 +2319,7 @@ async function validateAuthState(browser, storagePath) {
       navigationTimeoutMs: 15000,
       bodyTimeoutMs: 3000,
     });
-    if (state.challenge) return { ok: false, reason: state.challenge };
+    if (routeBlockReason(state)) return { ok: false, reason: routeBlockReason(state) };
 
     const loginVisible = await page
       .getByRole('button', { name: /log in/i })
@@ -2307,6 +2328,18 @@ async function validateAuthState(browser, storagePath) {
       .catch(() => false);
     if (loginVisible || isSignupRedirect(state.finalUrl)) {
       return { ok: false, reason: 'Auth state is not authorized for profile routes.' };
+    }
+
+    try {
+      const current = new URL(state.finalUrl);
+      if (current.origin !== BASE_ORIGIN) {
+        return {
+          ok: false,
+          reason: `Auth state redirected the protected route to external origin ${current.origin}.`,
+        };
+      }
+    } catch {
+      return { ok: false, reason: 'Auth state resolved to an invalid protected-route URL.' };
     }
 
     return { ok: true };

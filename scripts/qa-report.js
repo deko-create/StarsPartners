@@ -506,7 +506,7 @@ function normalizeReason(value, limit = TOP_REASON_TEXT_LIMIT) {
   const lowered = compactRaw.toLowerCase();
 
   if (
-    /cloudflare|cf_chl|__cf_chl|just a moment|challenge url detected|challenge text visible/.test(
+    /cf_chl|__cf_chl|just a moment|challenge url detected|challenge text visible|cloudflare (?:challenge|waf|turnstile)|blocked by (?:cloudflare|waf)|waf http 403/.test(
       lowered
     )
   ) {
@@ -1375,14 +1375,22 @@ function summarizeProviderMatrix(payload, inventoryPayload) {
         results.filter((item) => item.outcome === 'infra-waf-blocked').length ??
         0
     ),
+    blockedAuthState: Number(
+      summary.blockedAuthState ??
+        results.filter((item) => item.outcome === 'auth-state-blocked').length ??
+        0
+    ),
     blockedOther: Number(
       summary.blockedOther ??
         results.filter(
           (item) =>
             item.status === 'blocked' &&
-            !['provider-absent', 'provider-launch-blocked', 'infra-waf-blocked'].includes(
-              item.outcome
-            )
+            ![
+              'provider-absent',
+              'provider-launch-blocked',
+              'infra-waf-blocked',
+              'auth-state-blocked',
+            ].includes(item.outcome)
         ).length ??
         0
     ),
@@ -2328,6 +2336,7 @@ const providerMatrixMd =
         `| Provider Absent | ${providerMatrixSummary.blockedProviderAbsent} |`,
         `| Provider Launch Blocked | ${providerMatrixSummary.blockedProviderLaunch} |`,
         `| Infrastructure WAF Blocked | ${providerMatrixSummary.blockedInfraWaf} |`,
+        `| Authorized Session Blocked | ${providerMatrixSummary.blockedAuthState} |`,
         `| Blocked Other | ${providerMatrixSummary.blockedOther} |`,
         `| Retried and Recovered | ${providerMatrixSummary.retriedRecovered} |`,
         `| Providers With Optional Stage Timeout | ${providerMatrixSummary.optionalStageTimeoutProviders} |`,
@@ -3049,6 +3058,10 @@ const providerMatrixHtml =
             {
               label: 'Infrastructure WAF Blocked',
               value: providerMatrixSummary.blockedInfraWaf,
+            },
+            {
+              label: 'Authorized Session Blocked',
+              value: providerMatrixSummary.blockedAuthState,
             },
             { label: 'Retried Recovered', value: providerMatrixSummary.retriedRecovered },
             {

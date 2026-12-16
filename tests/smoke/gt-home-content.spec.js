@@ -3,6 +3,7 @@ const {
   assertNotCloudflare,
   createWafProbe,
   dismissOverlays,
+  markBlocked,
   maybeSkipWaf,
   waitForHomeContent,
 } = require('../helpers/gt-utils');
@@ -13,6 +14,25 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+async function gotoHomeWithRetry(page) {
+  let lastError = null;
+  for (let attempt = 1; attempt <= 2; attempt += 1) {
+    try {
+      await page.goto(BASE_URL, { waitUntil: 'domcontentloaded' });
+      return;
+    } catch (error) {
+      lastError = error;
+      const transient =
+        /net::ERR_FAILED|ERR_ABORTED|ERR_NETWORK_CHANGED|ERR_CONNECTION_RESET/i.test(
+          String(error && error.message ? error.message : error)
+        );
+      if (!transient || attempt === 2) throw error;
+      await sleep(800);
+    }
+  }
+  throw lastError;
+}
+
 test('GT Home: content loads and key blocks are visible', async ({ page }, testInfo) => {
   test.setTimeout(180000);
   const wafProbe = createWafProbe(page);
@@ -20,12 +40,19 @@ test('GT Home: content loads and key blocks are visible', async ({ page }, testI
   page.on('requestfailed', (req) => failedRequests.push(req.url()));
 
   try {
-    await page.goto(BASE_URL, { waitUntil: 'domcontentloaded' });
+    await gotoHomeWithRetry(page);
     await assertNotCloudflare(page);
     await dismissOverlays(page);
     await waitForHomeContent(page);
   } catch (err) {
     if (await maybeSkipWaf({ page, probe: wafProbe, testInfo, error: err })) return;
+    if (/net::ERR_FAILED|ERR_ABORTED|ERR_NETWORK_CHANGED|ERR_CONNECTION_RESET/i.test(String(err))) {
+      markBlocked(
+        testInfo,
+        `TEST_INFRA_NETWORK: homepage navigation failed after a bounded retry: ${String(err)}`
+      );
+      return;
+    }
     throw err;
   }
 

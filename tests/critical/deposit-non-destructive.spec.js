@@ -98,6 +98,9 @@ function resolveContextOptions(testInfo, authStatePath) {
 }
 
 function pickAuthStatePath() {
+  if (EXPLICIT_STORAGE_STATE_PATH && fs.existsSync(EXPLICIT_STORAGE_STATE_PATH)) {
+    return EXPLICIT_STORAGE_STATE_PATH;
+  }
   return pickBestAuthStatePath(AUTH_STATE_CANDIDATES);
 }
 
@@ -1171,6 +1174,7 @@ async function collectPaymentMethods(container) {
       explicit.push({
         label,
         selector,
+        selectorIndex: i,
         locator,
         methodId: meta.testId || null,
         x: meta.x,
@@ -1279,6 +1283,7 @@ async function collectPaymentMethods(container) {
         unique.set(key, {
           label: normalizedLabel,
           selector,
+          selectorIndex: i,
           locator,
           methodId: meta.testId || null,
         });
@@ -1518,6 +1523,10 @@ async function ensureMethodPickerVisible(container, page) {
     'button:has-text("Change method")',
     'button:has-text("Сhange method")',
     'button:has-text("Choose method")',
+    'button:has-text("Ändere Methode")',
+    'button:has-text("Zahlungsmethode ändern")',
+    'button:has-text("Changer de méthode")',
+    'button:has-text("Cambiar método")',
     'button:has-text("Change")',
   ]);
   if (!changeMethod) return false;
@@ -1545,9 +1554,61 @@ async function resolvePaymentMethodTarget(page, container, method) {
   if (!freshContainer) return { container: null, target: null };
 
   if (method.methodId) {
-    const byTestId = freshContainer.locator(`[data-testid="${method.methodId}"]`).first();
+    const byTestId = page.locator(`[data-testid="${method.methodId}"]`).first();
     if (await byTestId.isVisible().catch(() => false)) {
       return { container: freshContainer, target: byTestId };
+    }
+  }
+
+  // Reuse the locator captured during the initial inventory whenever it is
+  // still attached and visible. Re-scanning every broad payment selector can
+  // traverse hundreds of nodes and previously consumed ~49 seconds on Likes.
+  if (method.locator && (await method.locator.isVisible().catch(() => false))) {
+    return { container: freshContainer, target: method.locator };
+  }
+
+  if (method.selector) {
+    const selectorMatches = page.locator(method.selector);
+    const selectorCount = Math.min(await selectorMatches.count().catch(() => 0), 24);
+    if (
+      Number.isInteger(method.selectorIndex) &&
+      method.selectorIndex >= 0 &&
+      method.selectorIndex < selectorCount
+    ) {
+      const indexedCandidate = selectorMatches.nth(method.selectorIndex);
+      if (await indexedCandidate.isVisible().catch(() => false)) {
+        return { container: freshContainer, target: indexedCandidate };
+      }
+    }
+    const normalizedWanted = normalizeText(method.label);
+    for (let index = 0; index < selectorCount; index += 1) {
+      const candidate = selectorMatches.nth(index);
+      if (!(await candidate.isVisible().catch(() => false))) continue;
+      const candidateLabel = await candidate
+        .evaluate((element) => {
+          const imageAlt = element.querySelector('img[alt]')?.getAttribute('alt') || '';
+          return (
+            imageAlt ||
+            element.innerText ||
+            element.textContent ||
+            element.getAttribute('aria-label') ||
+            element.getAttribute('title') ||
+            element.getAttribute('data-testid') ||
+            ''
+          );
+        })
+        .catch(() => '');
+      const normalizedCandidate = normalizeText(candidateLabel);
+      const comparableCandidate = normalizedCandidate.replace(/[^a-z0-9]+/g, '');
+      const comparableWanted = normalizedWanted.replace(/[^a-z0-9]+/g, '');
+      if (
+        normalizedCandidate === normalizedWanted ||
+        normalizedCandidate.includes(normalizedWanted) ||
+        normalizedWanted.includes(normalizedCandidate) ||
+        (comparableCandidate && comparableWanted && comparableCandidate.includes(comparableWanted))
+      ) {
+        return { container: freshContainer, target: candidate };
+      }
     }
   }
 
@@ -1626,6 +1687,10 @@ async function inspectDepositMethodSurface(container, page, methodLabel) {
     'button:has-text("Change method")',
     'button:has-text("Сhange method")',
     'button:has-text("Choose method")',
+    'button:has-text("Ändere Methode")',
+    'button:has-text("Zahlungsmethode ändern")',
+    'button:has-text("Changer de méthode")',
+    'button:has-text("Cambiar método")',
     'button:has-text("Change")',
   ]);
   const presetAmountButton = await firstVisibleLocatorInScopes(scopes, [
@@ -1733,9 +1798,25 @@ async function inspectDepositMethodSurface(container, page, methodLabel) {
 }
 
 async function clickMethod(method, container, page) {
-  await dismissOverlays(page).catch(() => null);
+  const startedAt = Date.now();
+  const debugStage = (stage) => {
+    if (process.env.PW_DEBUG_DEPOSIT === '1') {
+      console.log(`[deposit-debug] ${method.label} ${stage} +${Date.now() - startedAt}ms`);
+    }
+  };
+  debugStage('start');
+  if (process.env.PW_DEBUG_DEPOSIT === '1') {
+    console.log(
+      `[deposit-debug] method=${JSON.stringify({ label: method.label, selector: method.selector, selectorIndex: method.selectorIndex, methodId: method.methodId })}`
+    );
+  }
+  // The generic overlay dismissor must not run after the cashier opens: on
+  // this layout it closes the deposit modal together with its payment tiles.
+  debugStage('deposit-modal-preserved');
   await waitForUiSettled(page, 350).catch(() => null);
+  debugStage('ui-settled');
   let activeContainer = await resolveFreshDepositContainer(page, container);
+  debugStage('container-resolved');
   if (!activeContainer) {
     return {
       method: method.label,
@@ -1746,6 +1827,7 @@ async function clickMethod(method, container, page) {
   }
 
   await ensureMethodPickerVisible(activeContainer, page);
+  debugStage('picker-visible');
 
   const beforeSelected = await collectSelectedLabels(activeContainer);
   const normalizedMethodLabel = normalizeText(method.label);
@@ -1756,10 +1838,10 @@ async function clickMethod(method, container, page) {
   let clickSucceeded = false;
 
   for (let attempt = 1; attempt <= 3; attempt += 1) {
-    await dismissOverlays(page).catch(() => null);
     activeContainer =
       (await resolveFreshDepositContainer(page, activeContainer)) || activeContainer;
     const resolved = await resolvePaymentMethodTarget(page, activeContainer, method);
+    debugStage(`target-resolved-${attempt}`);
     activeContainer = resolved.container || activeContainer;
     if (!resolved.target) {
       clickError = `Payment method target was not found on attempt ${attempt}.`;
@@ -1772,6 +1854,7 @@ async function clickMethod(method, container, page) {
       await resolved.target.click({ timeout: attempt === 1 ? 3500 : 2500, force: attempt > 1 });
       clickSucceeded = true;
       clickError = null;
+      debugStage(`clicked-${attempt}`);
       break;
     } catch (err) {
       clickError = String(err && err.message ? err.message : err);
@@ -1780,8 +1863,12 @@ async function clickMethod(method, container, page) {
   }
 
   try {
-    await page.waitForLoadState('domcontentloaded').catch(() => null);
+    // A payment tile can start a long-lived redirect/navigation. Waiting with
+    // Playwright's default 30s timeout here consumed the whole per-method
+    // budget even though the modal surface was already inspectable.
+    await page.waitForLoadState('domcontentloaded', { timeout: 2000 }).catch(() => null);
     await waitForUiSettled(page, 700);
+    debugStage('post-click-settled');
   } catch (err) {
     return {
       method: method.label,
@@ -1841,6 +1928,7 @@ async function clickMethod(method, container, page) {
       surfaceReady: false,
     })
   );
+  debugStage('surface-inspected');
   if (clickSucceeded && !surface.surfaceReady) {
     const hydrationDeadline = Date.now() + 8000;
     while (Date.now() < hydrationDeadline && !surface.surfaceReady) {
@@ -2508,7 +2596,6 @@ test.describe('Deposit non-destructive checks', () => {
         }
         let result = null;
         try {
-          await dismissOverlays(page);
           result = await withStepTimeout(
             clickMethod(method, container, page),
             DEPOSIT_METHOD_STEP_TIMEOUT_MS,
@@ -2662,13 +2749,23 @@ test.describe('Deposit non-destructive checks', () => {
         paymentMethodTilesDiscovered: paymentMethods.map((m) => m.label),
         paymentMethodTilesDiscoveredCount: paymentMethods.length,
         paymentCategoriesDiscovered: paymentCategories.map((m) => m.label),
-        paymentCategoriesChecked: methodsToCheck.map((m) => m.label),
+        paymentCategoriesPlanned: methodsToCheck.map((m) => m.label),
+        paymentCategoriesChecked: selectionResults
+          .filter((item) => item.method && item.method !== '__time_budget__')
+          .map((item) => item.method),
         paymentCategoriesDiscoveredCount: paymentCategories.length,
-        paymentCategoriesCheckedCount: methodsToCheck.length,
+        paymentCategoriesCheckedCount: selectionResults.filter(
+          (item) => item.method && item.method !== '__time_budget__'
+        ).length,
         paymentMethodsDiscovered: paymentMethods.map((m) => m.label),
-        paymentMethodsChecked: methodsToCheck.map((m) => m.label),
+        paymentMethodsPlanned: methodsToCheck.map((m) => m.label),
+        paymentMethodsChecked: selectionResults
+          .filter((item) => item.method && item.method !== '__time_budget__')
+          .map((item) => item.method),
         paymentMethodsDiscoveredCount: paymentCategories.length,
-        paymentMethodsCheckedCount: methodsToCheck.length,
+        paymentMethodsCheckedCount: selectionResults.filter(
+          (item) => item.method && item.method !== '__time_budget__'
+        ).length,
         paymentMethodsReadyCount: methodsReady,
         methodLimit: DEPOSIT_METHOD_LIMIT > 0 ? DEPOSIT_METHOD_LIMIT : 'all',
         methodStepTimeoutMs: DEPOSIT_METHOD_STEP_TIMEOUT_MS,

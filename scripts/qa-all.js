@@ -1605,7 +1605,7 @@ function evaluateRunKpis(summary) {
 
   pushCheck({
     id: 'deposit-not-blocked',
-    label: 'Deposit surface is not WAF/auth blocked',
+    label: 'Deposit method coverage completed without blocking condition',
     actual: depositBlocked ? 1 : 0,
     threshold: 0,
     passed: !depositBlocked,

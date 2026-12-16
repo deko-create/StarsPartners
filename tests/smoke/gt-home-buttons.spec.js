@@ -202,7 +202,7 @@ test('GT Home: primary buttons work', async ({ page }, testInfo) => {
       return;
     }
     const originalUrl = page.url();
-    await signupBtn.click({ timeout: 5000 });
+    await signupBtn.click({ timeout: 5000, noWaitAfter: true });
     const authEntry = await resolveAuthEntry(
       page,
       '.t-signup-modal, [data-testid="signup-modal"], .t-signup:has(input)',
@@ -268,7 +268,7 @@ test('GT Home: primary buttons work', async ({ page }, testInfo) => {
       return;
     }
     const originalUrl = page.url();
-    await loginBtn.click({ timeout: 5000 });
+    await loginBtn.click({ timeout: 5000, noWaitAfter: true });
     const authEntry = await resolveAuthEntry(
       page,
       '.t-login-modal, [data-testid="login-modal"], .t-login:has(input)',

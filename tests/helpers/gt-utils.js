@@ -283,6 +283,12 @@ function createWafProbe(page) {
   page.on('requestfailed', (req) => {
     try {
       const url = req.url();
+      const failureText = String(req.failure()?.errorText || '');
+      // A top-level navigation to an external identity provider legitimately
+      // aborts outstanding Nuxt chunks from the brand page. Treating those
+      // cancelled requests as WAF evidence makes successful SSO entry look
+      // product-blocked.
+      if (/ERR_ABORTED|NS_BINDING_ABORTED|cancelled|canceled/i.test(failureText)) return;
       if (isCriticalWafUrl(url) && !failed.includes(url)) {
         failed.push(url);
       }

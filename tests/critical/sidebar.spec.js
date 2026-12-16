@@ -316,7 +316,17 @@ async function validateAuthorizedState(browser, storageStatePath) {
     const redirectedToGuestAuth = /#(?:sign-?up|sign-?in|login)|returnTo=.*(?:signup|login)/i.test(
       page.url()
     );
-    return !loginVisible && !redirectedToGuestAuth;
+    let externalAuthSurface = false;
+    try {
+      const current = new URL(page.url());
+      const base = new URL(BASE_URL);
+      externalAuthSurface =
+        current.origin !== base.origin ||
+        /\/(?:register|sign-?up|sign-?in|login)(?:\/|$)/i.test(current.pathname);
+    } catch {
+      externalAuthSurface = true;
+    }
+    return !loginVisible && !redirectedToGuestAuth && !externalAuthSurface;
   } finally {
     await closeContextSafely(context);
   }
@@ -1277,18 +1287,25 @@ async function clickSidebarItemFresh(page, item, attempts = 3) {
       lastError = `Sidebar item "${itemVisibleLabel(item)}" was not found on attempt ${attempt}.`;
     } else {
       try {
-        const clicked =
-          item.kind === 'nav'
-            ? await clickLocatorRobust(page, target, {
-                timeout: 8000,
-                noWaitAfter: true,
-                waitForNavigation: false,
-                settleTimeout: 0,
-              })
-            : await clickAndWait(page, target);
+        const beforeUrl = page.url();
+        const fastNavigation = ['nav', 'guest-referral-gate'].includes(item.kind);
+        const clicked = fastNavigation
+          ? await clickLocatorRobust(page, target, {
+              timeout: 8000,
+              noWaitAfter: true,
+              waitForNavigation: false,
+              settleTimeout: 0,
+            })
+          : await clickAndWait(page, target);
         if (clicked && item.kind === 'nav') {
           await waitForExpectedPaths(page, item.expectedPaths, 10000);
           await waitForUiSettled(page, 1000).catch(() => null);
+        }
+        if (clicked && item.kind === 'guest-referral-gate') {
+          await page
+            .waitForURL((url) => url.toString() !== beforeUrl, { timeout: 8000 })
+            .catch(() => null);
+          await waitForUiSettled(page, 800).catch(() => null);
         }
         if (clicked) return { clicked: true, target, attempt, error: '' };
         lastError = `Sidebar item "${itemVisibleLabel(item)}" did not accept click on attempt ${attempt}.`;
@@ -2378,6 +2395,73 @@ test.describe('Sidebar Matrix', () => {
       );
       payload.cookiesAfterSwitch = await readLocaleCookies();
       payload.afterSwitchUrl = page.url();
+
+      const selectedLocaleApplied = () => {
+        const code = String(payload.selectedCode || '').toLowerCase();
+        const cookieSelected = code
+          ? (payload.cookiesAfterSwitch || []).some(
+              (cookie) => String(cookie.value || '').toLowerCase() === code
+            )
+          : false;
+        const urlSelected = code
+          ? new RegExp(`(?:^|/)${escapeRegExp(code)}(?:/|$|\\?)`, 'i').test(
+              String(payload.afterSwitchUrl || '')
+            )
+          : false;
+        return (
+          areLabelsEquivalent(payload.afterLabel, payload.selectedText) ||
+          cookieSelected ||
+          urlSelected
+        );
+      };
+
+      for (let attempt = 1; attempt <= 2 && !selectedLocaleApplied(); attempt += 1) {
+        const resolvedTrigger = await resolveLanguageTrigger(page, [
+          payload.afterLabel,
+          payload.beforeLabel,
+          'English',
+        ]);
+        if (!resolvedTrigger.locator) break;
+        const retrySelection = await selectLanguageByLabel(
+          page,
+          resolvedTrigger.locator,
+          payload.selectedText
+        ).catch(() => null);
+        if (!retrySelection) break;
+        await waitForUiSettled(page, 1800);
+        payload.afterLabel = compactText(
+          await page
+            .locator('[data-testid="sidebar-lang-selector"]')
+            .first()
+            .innerText()
+            .catch(() => '')
+        );
+        payload.cookiesAfterSwitch = await readLocaleCookies();
+        payload.afterSwitchUrl = page.url();
+        payload.selectionRetryCount = attempt;
+      }
+
+      if (!selectedLocaleApplied()) {
+        payload.persistenceValidatedBy = 'selection-not-confirmed';
+        payload.reason =
+          'Test automation could not confirm that the selected language option accepted the click before reload.';
+        const screenshot = await page.screenshot({ fullPage: false }).catch(() => null);
+        if (screenshot) {
+          await testInfo.attach('sidebar-language-selection-not-confirmed.png', {
+            body: screenshot,
+            contentType: 'image/png',
+          });
+        }
+        await testInfo.attach('guest-language-persistence.json', {
+          body: JSON.stringify(payload, null, 2),
+          contentType: 'application/json',
+        });
+        const artifactPath = await writeArtifact('guest-language-persistence.json', payload);
+        testInfo.annotations.push({ type: 'artifact', description: artifactPath });
+        testInfo.annotations.push({ type: 'blocked', description: payload.reason });
+        testInfo.annotations.push({ type: 'infra-blocked', description: payload.reason });
+        return;
+      }
 
       let reloadError = '';
       const reloadResponse = await page

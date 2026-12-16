@@ -40,6 +40,30 @@ test('igo provider baseline covers the complete current inventory', () => {
   assert.equal(new Set(providers.map((provider) => provider.toLowerCase())).size, providers.length);
 });
 
+test('likes provider baseline includes every provider discovered by the latest inventory run', () => {
+  const providers = getBaselineProviders('https://likes.bet/');
+  const newlyDiscovered = [
+    '3 Oaks Gaming',
+    'Amigo Gaming',
+    'Big Time Gaming',
+    'Gaming Corps',
+    'Hacksaw Gaming',
+    'Megafair',
+    'NetEnt',
+    'Nolimit City',
+    'PlayTech',
+    'Pragmatic Play',
+    'Red Tiger',
+    'Relax Gaming',
+  ];
+
+  for (const provider of newlyDiscovered) {
+    assert.equal(providers.includes(provider), true, `${provider} should be covered`);
+  }
+  assert.equal(providers.length, 53);
+  assert.equal(new Set(providers.map((provider) => provider.toLowerCase())).size, providers.length);
+});
+
 test('gt provider baseline covers the complete current inventory', () => {
   const providers = getBaselineProviders('https://gt.bet/');
   const expected = [

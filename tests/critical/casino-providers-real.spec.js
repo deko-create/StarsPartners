@@ -793,6 +793,9 @@ function resolveBlockedOutcome(reason) {
   const text = String(reason || '').toLowerCase();
   if (text.includes('test_infra_timeout')) return 'test-infra-timeout';
   if (text.includes('absent in current brand inventory')) return 'provider-absent';
+  if (/expected authorized session|auth probes are not healthy|auth state/i.test(text)) {
+    return 'auth-state-blocked';
+  }
   if (isChallengeLikeReason(text)) return 'infra-waf-blocked';
   if (
     /temporarily unavailable|backend unavailable|transport negotiation failed|cancelled\/aborted before bootstrap|provider launch|err_internet_disconnected|err_name_not_resolved|dns_probe|site can'?t be reached|не удается получить доступ к сайту|internet connection appears to be offline|server ip address could not be found|не удалось найти ip-адрес сервера|err_network_changed|err_timed_out|socket hang up|econnreset|navigation timeout|request timed out/i.test(
@@ -1964,10 +1967,16 @@ function summarizeProviderResults(results) {
     (item) => item.outcome === 'provider-launch-blocked'
   ).length;
   const blockedInfraWaf = results.filter((item) => item.outcome === 'infra-waf-blocked').length;
+  const blockedAuthState = results.filter((item) => item.outcome === 'auth-state-blocked').length;
   const blockedOther = results.filter(
     (item) =>
       item.status === 'blocked' &&
-      !['provider-absent', 'provider-launch-blocked', 'infra-waf-blocked'].includes(item.outcome)
+      ![
+        'provider-absent',
+        'provider-launch-blocked',
+        'infra-waf-blocked',
+        'auth-state-blocked',
+      ].includes(item.outcome)
   ).length;
   const retriedRecovered = results.filter((item) => Boolean(item.flakyRecovered)).length;
   const demoAvailable = results.filter(
@@ -2012,6 +2021,7 @@ function summarizeProviderResults(results) {
     blockedProviderAbsent,
     blockedProviderLaunch,
     blockedInfraWaf,
+    blockedAuthState,
     blockedOther,
     retriedRecovered,
     demoAvailable,

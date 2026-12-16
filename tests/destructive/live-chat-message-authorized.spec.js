@@ -27,12 +27,12 @@ const PROJECT_ROOT_STORAGE_STATE_PATH = process.env.QA_PROJECT_ROOT
   ? path.join(path.resolve(String(process.env.QA_PROJECT_ROOT)), 'storageState.json')
   : '';
 const AUTH_STATE_CANDIDATES = [
+  EXPLICIT_STORAGE_STATE_PATH,
   path.join(PROJECT_ARTIFACTS_DIR, 'registration-auth-state.json'),
   path.join(PROJECT_ARTIFACTS_DIR, 'profile-auth-state.json'),
   path.join(PROJECT_ARTIFACTS_DIR, 'site-coverage-auth-state.json'),
   path.join(PROJECT_ARTIFACTS_DIR, 'button-sweep-auth-state.json'),
   path.join(PROJECT_ARTIFACTS_DIR, 'auth-state.json'),
-  EXPLICIT_STORAGE_STATE_PATH,
   PROJECT_ROOT_STORAGE_STATE_PATH,
   path.join(process.cwd(), 'storageState.json'),
 ]
@@ -53,6 +53,9 @@ const LIVE_CHAT_IFRAME_SELECTOR =
   'iframe[title*="livechat" i], iframe[title*="chat" i], iframe[title*="intercom" i], iframe[src*="livechat" i], iframe[src*="lc.chat" i], iframe[src*="gist.build" i], iframe[name*="chat-widget" i], iframe[name*="intercom" i]';
 
 function pickAuthStatePath() {
+  if (EXPLICIT_STORAGE_STATE_PATH && fs.existsSync(EXPLICIT_STORAGE_STATE_PATH)) {
+    return EXPLICIT_STORAGE_STATE_PATH;
+  }
   return pickBestAuthStatePath(AUTH_STATE_CANDIDATES);
 }
 
@@ -82,13 +85,29 @@ async function waitForChatFrame(page, timeoutMs = 20_000) {
   await expect
     .poll(
       async () => {
+        const chatFrames = page.frames().filter((item) => {
+          const frameName = typeof item.name === 'function' ? item.name() : '';
+          const frameUrl = typeof item.url === 'function' ? item.url() : '';
+          return LIVE_CHAT_FRAME_URL_RE.test(`${frameName} ${frameUrl}`);
+        });
+        const preferredFrame = chatFrames.find((item) => {
+          const frameName = typeof item.name === 'function' ? item.name() : '';
+          const frameUrl = typeof item.url === 'function' ? item.url() : '';
+          const identity = `${frameName} ${frameUrl}`;
+          return (
+            /messenger|conversation|chat-widget(?!-launcher)/i.test(identity) &&
+            !/launcher|notification|badge/i.test(identity)
+          );
+        });
         frame =
+          preferredFrame ||
           page.frame({ name: 'chat-widget' }) ||
+          page.frame({ name: 'intercom-messenger-frame' }) ||
           page.frame({ name: 'intercom' }) ||
-          page.frames().find((item) => {
+          chatFrames.find((item) => {
             const frameName = typeof item.name === 'function' ? item.name() : '';
             const frameUrl = typeof item.url === 'function' ? item.url() : '';
-            return LIVE_CHAT_FRAME_URL_RE.test(`${frameName} ${frameUrl}`);
+            return !/launcher|notification|badge/i.test(`${frameName} ${frameUrl}`);
           }) ||
           null;
 
@@ -101,11 +120,15 @@ async function waitForChatFrame(page, timeoutMs = 20_000) {
           if (hasLiveChatIframe) {
             frame =
               page.frame({ name: 'chat-widget' }) ||
+              page.frame({ name: 'intercom-messenger-frame' }) ||
               page.frame({ name: 'intercom' }) ||
               page.frames().find((item) => {
                 const frameName = typeof item.name === 'function' ? item.name() : '';
                 const frameUrl = typeof item.url === 'function' ? item.url() : '';
-                return LIVE_CHAT_FRAME_URL_RE.test(`${frameName} ${frameUrl}`);
+                return (
+                  LIVE_CHAT_FRAME_URL_RE.test(`${frameName} ${frameUrl}`) &&
+                  !/launcher|notification|badge/i.test(`${frameName} ${frameUrl}`)
+                );
               }) ||
               null;
           }
@@ -296,10 +319,44 @@ test('Live chat destructive: authorized player sends message and sees chat activ
       markBlocked(testInfo, payload.reason);
       return;
     }
-    const frame = await waitForChatFrame(page);
+    let frame = await waitForChatFrame(page, 12_000);
+    if (!frame) {
+      const launcherFrame = page
+        .locator(
+          'iframe[name*="launcher" i], iframe[title*="launcher" i], iframe[id*="launcher" i]'
+        )
+        .first();
+      if (await launcherFrame.isVisible({ timeout: 3000 }).catch(() => false)) {
+        payload.launcherFrameFallback = true;
+        await launcherFrame.click({ timeout: 5000, position: { x: 20, y: 20 } }).catch(() => null);
+        frame = await waitForChatFrame(page, 20_000);
+      }
+    }
     if (!frame) {
       payload.status = 'blocked';
       payload.reason = 'Live chat frame did not appear for authorized user.';
+      payload.framesAfterClick = page.frames().map((item) => ({
+        name: typeof item.name === 'function' ? item.name() : '',
+        url: typeof item.url === 'function' ? item.url() : '',
+      }));
+      payload.iframesAfterClick = await page
+        .locator('iframe')
+        .evaluateAll((items) =>
+          items.map((item) => ({
+            name: item.getAttribute('name') || '',
+            title: item.getAttribute('title') || '',
+            id: item.id || '',
+            src: item.getAttribute('src') || '',
+          }))
+        )
+        .catch(() => []);
+      const screenshot = await page.screenshot({ fullPage: false }).catch(() => null);
+      if (screenshot) {
+        await testInfo.attach('authorized-live-chat-frame-missing.png', {
+          body: screenshot,
+          contentType: 'image/png',
+        });
+      }
       markBlocked(testInfo, payload.reason);
       return;
     }

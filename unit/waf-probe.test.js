@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { isCriticalWafUrl } = require('../tests/helpers/gt-utils');
+const { createWafProbe, isCriticalWafUrl } = require('../tests/helpers/gt-utils');
 
 test('WAF probe accepts first-party application APIs', () => {
   const previous = process.env.BASE_URL;
@@ -39,4 +39,21 @@ test('WAF probe keeps the supported external Booms auth provider critical', () =
     if (previous === undefined) delete process.env.BASE_URL;
     else process.env.BASE_URL = previous;
   }
+});
+
+test('WAF probe ignores application chunks cancelled by external SSO navigation', () => {
+  const listeners = new Map();
+  const page = {
+    on(event, listener) {
+      listeners.set(event, listener);
+    },
+  };
+  const probe = createWafProbe(page);
+
+  listeners.get('requestfailed')({
+    url: () => 'https://booms.bet/_nuxt/app.js',
+    failure: () => ({ errorText: 'net::ERR_ABORTED' }),
+  });
+
+  assert.deepEqual(probe.failed, []);
 });
