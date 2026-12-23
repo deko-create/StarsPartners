@@ -298,7 +298,7 @@
     "@sentry/node": "^10.78.0",
     "@stoplight/spectral-cli": "^6.17.1",
     "@types/node": "^24.19.4",
-    "allure-playwright": "^3.15.0",
+    "allure-playwright": "^3.16.0",
     "audit-ci": "^7.1.0",
     "dependency-cruiser": "^18.9.0",
     "eslint": "^10.16.0",
