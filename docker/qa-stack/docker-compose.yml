@@ -1,6 +1,16 @@
 name: qa-stack
 
 services:
+  wiremock:
+    image: wiremock/wiremock@sha256:69813a9bda7dc3b9761d009a93bc7ea1cd716d148eb0616572faba9b6cc079a3
+    profiles: ['fixtures']
+    ports: ['127.0.0.1:18081:8080']
+
+  mailpit:
+    image: axllent/mailpit@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
+    profiles: ['fixtures']
+    ports: ['127.0.0.1:18025:8025', '127.0.0.1:11025:1025']
+
   zap-baseline:
     image: ghcr.io/zaproxy/zaproxy:stable@sha256:c4da4c234258d444d9988fce9d034b00323724818daa4c91ca46f09aa04b46db
     profiles: ['zap']
@@ -17,7 +27,7 @@ services:
       ]
 
   lighthouse:
-    image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:7852dc5a7d72f5fe458a597d690f6c42fbc8e9e26ddfa95f8e6ef552558d9bbf
+    image: mcr.microsoft.com/playwright:v1.66.1-noble@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199
     profiles: ['lighthouse']
     working_dir: /workspace
     shm_size: 1gb
@@ -25,7 +35,7 @@ services:
       - ../..:/workspace
     environment:
       BASE_URL: ${BASE_URL:-https://gt.bet}
-      CHROME_PATH: ${LHCI_CHROME_PATH:-/ms-playwright/chromium-1248/chrome-linux-arm64/chrome}
+      CHROME_PATH: ${LHCI_CHROME_PATH:-/ms-playwright/chromium-1260/chrome-linux-arm64/chrome}
     command:
       [
         'npx',

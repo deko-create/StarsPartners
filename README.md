@@ -47,8 +47,8 @@
 
 ## Требования
 
-1. Node.js `24.x` LTS (текущий пин: `24.18.0` в `.nvmrc`/`.node-version`)
-2. npm `12.x`
+1. Node.js `24.x` LTS (текущий пин: `24.24.0` в `.nvmrc`/`.node-version`)
+2. npm `12.2.3`
 3. Установленные браузеры Playwright
 
 ## Быстрый старт
@@ -69,6 +69,18 @@ cp .env.example .env
 QA_PROJECT_ROOT=/Users/you/qa-assistant/projects/gt.bet
 QA_PROJECT_SLUG=gt.bet
 ```
+
+## Локальная проверка без регистрации игроков
+
+```bash
+QA_DOCTOR_FIREFOX=1 npm run qa:doctor:preflight
+npm run qa:offline
+allure serve output/offline/test-results/allure-results
+```
+
+Тесты запускаются на локальной HTML-форме с отключённой сетью. Проверяют выбор префикса, итоговый номер и отказ валидатора. Для SSO используйте согласованные QA-данные: `REG_COUNTRY` (английское название или ISO-код) и `REG_PHONE` (предпочтительно E.164). Валидный формат не подтверждает доступ к SMS.
+
+Для сервисов-заглушек запустите Docker и `npm run qa:fixtures:start`. WireMock: http://127.0.0.1:18081, Mailpit: http://127.0.0.1:18025, SMTP: `127.0.0.1:11025`. Подключайте к ним только тестовое приложение: трафик брендов не перенаправляется. Остановка: `npm run qa:fixtures:stop`.
 
 ## Структура suites
 

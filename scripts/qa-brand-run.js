@@ -1,3 +1,4 @@
+const { providerFor } = require('../tests/helpers/registration-flow');
 const path = require('path');
 const fs = require('fs');
 const { spawn } = require('child_process');
@@ -386,18 +387,13 @@ function buildRunEnv({ brand, mode, cwd, runProfile }) {
     // token has been proven to establish an authorized session for this brand.
     PW_LOGIN_PREFER_TOKEN_FALLBACK: process.env.PW_LOGIN_PREFER_TOKEN_FALLBACK || '0',
     PW_LOGIN_ALLOW_SHARED_PLAYER: process.env.PW_LOGIN_ALLOW_SHARED_PLAYER || '0',
-    // GT requires its real multi-step form. Booms moved registration to the
-    // external login.booms.now OIDC UI, so its legacy /api/auth/signup endpoint
-    // is no longer a valid first choice either.
-    PW_SIGNUP_PREFER_API:
-      process.env.PW_SIGNUP_PREFER_API ||
-      (['gt', 'booms', 'casho'].includes(brand.key) ? '0' : '1'),
-    // When the run already owns a native-Chrome CDP session, reuse that exact
-    // context for Turnstile-protected signup. It preserves the user's verified
-    // Cloudflare cookies instead of opening another untrusted browser profile.
-    // Booms uses external OIDC signup, so its legacy same-origin fallback stays off.
-    PW_SIGNUP_CDP_FALLBACK:
-      process.env.PW_SIGNUP_CDP_FALLBACK || (useCdpReuse && brand.key !== 'booms' ? '1' : '0'),
+    // Inspect the UI first. Never send a legacy signup to an SSO brand.
+    PW_SIGNUP_PREFER_API: providerFor(brand.baseUrl)
+      ? '0'
+      : process.env.PW_SIGNUP_PREFER_API || '0',
+    PW_SIGNUP_CDP_FALLBACK: providerFor(brand.baseUrl)
+      ? '0'
+      : process.env.PW_SIGNUP_CDP_FALLBACK || (useCdpReuse ? '1' : '0'),
     PW_SIGNUP_CDP_TIMEOUT_MS: process.env.PW_SIGNUP_CDP_TIMEOUT_MS || '45000',
     PW_SIGNUP_UI_TIMEOUT_MS: process.env.PW_SIGNUP_UI_TIMEOUT_MS || '90000',
     PW_USER_AGENT: process.env.PW_USER_AGENT || cdpMetaUserAgent || '',

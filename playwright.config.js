@@ -142,7 +142,7 @@ if (process.env.PW_REPORT_ALLURE === '1') {
   reporters.push([
     'allure-playwright',
     {
-      outputFolder: process.env.ALLURE_RESULTS_DIR || 'allure-results',
+      resultsDir: process.env.ALLURE_RESULTS_DIR || 'allure-results',
       detail: true,
       suiteTitle: true,
     },

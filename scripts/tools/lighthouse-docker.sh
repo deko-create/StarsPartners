@@ -25,14 +25,14 @@ if ! docker info >/dev/null 2>&1; then
 	exit 1
 fi
 
-IMAGE="${LHCI_DOCKER_IMAGE:-mcr.microsoft.com/playwright:v1.64.1-noble@sha256:7852dc5a7d72f5fe458a597d690f6c42fbc8e9e26ddfa95f8e6ef552558d9bbf}"
+IMAGE="${LHCI_DOCKER_IMAGE:-mcr.microsoft.com/playwright:v1.66.1-noble@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199}"
 LHCI_VERSION="${LHCI_VERSION:-0.15.1}"
 CONFIG_FILE="${LHCI_CONFIG_FILE:-.lighthouserc.js}"
 TARGET_URL="${BASE_URL:-https://gt.bet}"
 WORKDIR_IN_CONTAINER="${LHCI_WORKDIR_IN_CONTAINER:-/workspace}"
 SHM_SIZE="${LHCI_DOCKER_SHM_SIZE:-1g}"
 DOCKER_PLATFORM="${LHCI_DOCKER_PLATFORM:-}"
-CHROME_PATH_IN_CONTAINER="${LHCI_CHROME_PATH:-/ms-playwright/chromium-1248/chrome-linux-arm64/chrome}"
+CHROME_PATH_IN_CONTAINER="${LHCI_CHROME_PATH:-/ms-playwright/chromium-1260/chrome-linux-arm64/chrome}"
 CHROME_FLAGS="${LHCI_CHROME_FLAGS:---headless=new --no-sandbox --disable-dev-shm-usage --disable-gpu --no-zygote}"
 PWD_ABS="$(pwd)"
 

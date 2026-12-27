@@ -18,9 +18,7 @@ CORE_FORMULAE=(
 	trivy
 	gitleaks
 	syft
-	grype
 	osv-scanner
-	snyk-cli
 	docker-compose
 	crane
 	lychee
@@ -37,7 +35,6 @@ MOBILE_FORMULAE=(
 
 PERFORMANCE_FORMULAE=(
 	k6
-	oha
 )
 
 DEV_FORMULAE=(
@@ -53,22 +50,17 @@ DEV_FORMULAE=(
 )
 
 FORMULAE=("${CORE_FORMULAE[@]}")
-INSTALL_REGCTL=1
-INSTALL_AUTOCANNON=0
+
 case "${PROFILE}" in
 core) ;;
 mobile)
 	FORMULAE=("${MOBILE_FORMULAE[@]}")
-	INSTALL_REGCTL=0
 	;;
 performance)
 	FORMULAE=("${PERFORMANCE_FORMULAE[@]}")
-	INSTALL_REGCTL=0
-	INSTALL_AUTOCANNON=1
 	;;
 dev)
 	FORMULAE=("${DEV_FORMULAE[@]}")
-	INSTALL_REGCTL=0
 	;;
 all)
 	FORMULAE=(
@@ -77,7 +69,6 @@ all)
 		"${PERFORMANCE_FORMULAE[@]}"
 		"${DEV_FORMULAE[@]}"
 	)
-	INSTALL_AUTOCANNON=1
 	;;
 *)
 	echo "Unknown profile: ${PROFILE}. Use core, mobile, performance, dev, or all."
@@ -94,31 +85,5 @@ for formula in "${FORMULAE[@]}"; do
 	echo "  - installing $formula"
 	brew install "$formula"
 done
-
-if [ "${INSTALL_REGCTL}" -eq 1 ] && ! command -v regctl >/dev/null 2>&1; then
-	if ! command -v go >/dev/null 2>&1; then
-		echo "  - regctl skipped: Go is required for github.com/regclient/regclient/cmd/regctl"
-	else
-		echo "  - installing regctl via go install"
-		go install github.com/regclient/regclient/cmd/regctl@latest
-		REGCTL_BIN="$(go env GOPATH)/bin/regctl"
-		if [ -x "${REGCTL_BIN}" ] && [ -d /opt/homebrew/bin ]; then
-			ln -sf "${REGCTL_BIN}" /opt/homebrew/bin/regctl
-		fi
-	fi
-elif [ "${INSTALL_REGCTL}" -eq 1 ]; then
-	echo "  - regctl already installed"
-fi
-
-if [ "${INSTALL_AUTOCANNON}" -eq 1 ] && ! command -v autocannon >/dev/null 2>&1; then
-	if ! command -v npm >/dev/null 2>&1; then
-		echo "  - autocannon skipped: npm is required"
-	else
-		echo "  - installing autocannon globally"
-		npm install -g autocannon@latest
-	fi
-elif [ "${INSTALL_AUTOCANNON}" -eq 1 ]; then
-	echo "  - autocannon already installed"
-fi
 
 echo "QA extra tools installation completed."

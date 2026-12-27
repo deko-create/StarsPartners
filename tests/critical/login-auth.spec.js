@@ -1,3 +1,4 @@
+const { isProvider, onBrand, verifyBrandSession } = require('../helpers/registration-flow');
 const { test, expect } = require('../fixtures/qa-test');
 const fs = require('fs');
 const path = require('path');
@@ -255,14 +256,7 @@ async function installSigninEmailPatch(page, email, testInfo) {
 }
 
 function isAuthLikeResponse(url, method) {
-  try {
-    const parsed = new URL(url);
-    if (/(^|\.)login\.booms\.now$/i.test(parsed.hostname) && method === 'POST') {
-      return true;
-    }
-  } catch {
-    // Continue with the first-party API matcher below.
-  }
+  if (!onBrand(url, BASE_URL)) return false;
   if (method !== 'POST') return false;
   const authNamespace = /\/api\/(auth|user|account|session)\//i.test(url);
   const loginIntent = /(sign-?in|log-?in|signin|login|token|session|otp|code)/i.test(url);
@@ -271,7 +265,9 @@ function isAuthLikeResponse(url, method) {
 
 function getCredsFromStableArtifact() {
   const candidates = [];
-  for (const filePath of LOCAL_PLAYER_ARTIFACT_PATHS) {
+  for (const filePath of REQUIRE_REGISTERED_LOGIN
+    ? [CURRENT_RUN_PLAYER_PATH]
+    : LOCAL_PLAYER_ARTIFACT_PATHS) {
     try {
       if (!fs.existsSync(filePath)) continue;
       const payload = JSON.parse(fs.readFileSync(filePath, 'utf8'));
@@ -775,7 +771,11 @@ test('Log In flow: auth request is handled correctly', async ({ browser }, testI
   const authResponses = [];
   const localArtifactCreds = getCredsFromStableArtifact();
   const sharedArtifact =
-    REQUIRE_REGISTERED_LOGIN && !localArtifactCreds ? getCredsFromSharedProjectArtifacts() : null;
+    !REQUIRE_REGISTERED_LOGIN &&
+    !localArtifactCreds &&
+    process.env.PW_LOGIN_ALLOW_SHARED_PLAYER === '1'
+      ? getCredsFromSharedProjectArtifacts()
+      : null;
   const artifactCreds = localArtifactCreds || (sharedArtifact ? sharedArtifact.creds : null);
   const artifactCredsPath = localArtifactCreds
     ? localArtifactCreds.artifactPath || STABLE_PLAYER_PATH
@@ -914,7 +914,12 @@ test('Log In flow: auth request is handled correctly', async ({ browser }, testI
       modal = await openLoginModal(page, { retryOnError: false, attempts: 2 });
     } catch (modalError) {
       const authProbe = await probeCurrentAuthState(page);
-      if (REQUIRE_REGISTERED_LOGIN && authProbe.authorized) {
+      if (
+        REQUIRE_REGISTERED_LOGIN &&
+        artifactCreds &&
+        authProbe.authorized &&
+        (await verifyBrandSession(page, BASE_URL, artifactCreds.email, 5000)).ok
+      ) {
         loginOutcome.savedAuthStates = await persistAuthStates(page.context());
         loginOutcome.status = 'passed-preauthorized';
         loginOutcome.reason =
@@ -963,6 +968,9 @@ test('Log In flow: auth request is handled correctly', async ({ browser }, testI
       }
       throw modalError;
     }
+    const externalLogin = isProvider(page.url(), BASE_URL);
+    if (!externalLogin && !onBrand(page.url(), BASE_URL))
+      throw Error('Unexpected login destination.');
     modal = (await resolveVisibleAuthContainer(page, modal)) || modal;
     await expect(modal).toBeVisible({ timeout: 15000 });
 
@@ -1377,6 +1385,27 @@ test('Log In flow: auth request is handled correctly', async ({ browser }, testI
         });
         submitEnabled = await submit.isEnabled().catch(() => false);
       }
+      if (externalLogin && hasRealCreds) {
+        if (!isProvider(page.url(), BASE_URL))
+          throw Error('SSO login origin changed before submit.');
+        if (submitEnabled) await submit.click({ timeout: 6000, noWaitAfter: true });
+        const session = submitEnabled
+          ? await verifyBrandSession(page, BASE_URL, creds.email, authSuccessWaitMs)
+          : { ok: false, reason: 'SSO login submit is disabled.' };
+        loginOutcome.status = session.ok ? 'passed-external-sso' : 'blocked-test-infra';
+        loginOutcome.reason = session.ok
+          ? 'SSO returned to the brand with the expected player profile.'
+          : 'Expected authorized session: ' + session.reason;
+        if (session.ok) loginOutcome.savedAuthStates = await persistAuthStates(page.context());
+        else markBlocked(testInfo, loginOutcome.reason);
+        updatePlayerLoginValidation({
+          creds,
+          status: session.ok ? 'password-signin-ok' : 'signin-session-unverified',
+          method: 'external-sso-ui',
+          reason: loginOutcome.reason,
+        });
+        return;
+      }
       if (submitEnabled) {
         await submit.click().catch(() => null);
       }
@@ -1565,24 +1594,6 @@ test('Log In flow: auth request is handled correctly', async ({ browser }, testI
         return;
       }
       if (hasRealCreds && authResponses.length === 0) {
-        const externalSession = await probeCurrentAuthState(page);
-        if (externalSession.authorized) {
-          loginOutcome.savedAuthStates = await persistAuthStates(page.context());
-          loginOutcome.status = 'passed-external-sso';
-          loginOutcome.reason =
-            'External SSO established an authorized session without a first-party auth API response.';
-          updatePlayerLoginValidation({
-            creds,
-            status: 'password-signin-ok',
-            method: 'external-sso-ui',
-            reason: loginOutcome.reason,
-          });
-          testInfo.annotations.push({
-            type: 'login',
-            description: loginOutcome.reason,
-          });
-          return;
-        }
         const reason =
           'Login submission emitted no observable auth request; authorized coverage is setup-blocked and cannot be evaluated as a product failure.';
         loginOutcome.status = 'blocked-test-infra';

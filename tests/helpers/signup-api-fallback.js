@@ -1,3 +1,4 @@
+const { providerFor } = require('./registration-flow');
 const { URL } = require('url');
 const fs = require('fs');
 const os = require('os');
@@ -740,6 +741,8 @@ function isSignupTurnstileBlockedError(error) {
 }
 
 async function registerPlayerViaApi({ page, request, data, baseUrl = DEFAULT_BASE_URL, options }) {
+  if (providerFor(baseUrl))
+    return { ok: false, status: 0, source: 'external-sso', body: { errorCode: 'SSO_UI_REQUIRED' } };
   const api = request || (page && page.request);
   if (!api) {
     throw new Error('registerPlayerViaApi requires page or APIRequestContext.');

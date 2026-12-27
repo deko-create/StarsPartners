@@ -41,7 +41,7 @@ pipeline {
         ALLURE_RESULTS_DIR = 'allure-results'
         PW_CDP_REUSE_CONTEXT = '1'
         PW_USE_CHROME_CHANNEL = '1'
-        PW_CDP_CHROME_PATH = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+        PW_CDP_CHROME_PATH = "${env.QA_CHROME_PATH ?: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'}"
     }
 
     options {
@@ -66,8 +66,8 @@ pipeline {
                     node --version
                     npx --yes npm@12.2.3 --version
                     test -x "$PW_CDP_CHROME_PATH"
-                    test "$(node -p "process.versions.node.split('.')[0]")" = "24"
-                    test "$(npx --yes npm@12.2.3 --version | cut -d. -f1)" = "12"
+                    test "$(node -p 'process.versions.node')" = "$(cat .node-version)"
+                    test "$(npx --yes npm@12.2.3 --version)" = "12.2.3"
                 '''
             }
         }
@@ -126,7 +126,8 @@ EOF
 
                 def allureExitCode = sh(
                     returnStatus: true,
-                    script: 'allure generate allure-results --clean -o allure-report'
+                    script: '''test -n "$(find allure-results -name '*-result.json' -print -quit)" &&
+                               allure generate allure-results --clean -o allure-report'''
                 )
 
                 if (allureExitCode == 0 && fileExists('allure-report/index.html')) {
@@ -139,8 +140,8 @@ EOF
                         reportName: 'Allure Report',
                         reportTitles: 'StarsPartners QA'
                     ])
-                } else {
-                    echo "Allure report was not generated (exit code: ${allureExitCode})"
+                } else if (!params.DRY_RUN) {
+                    unstable("Allure results missing or generation failed (exit code: ${allureExitCode})")
                 }
             }
 

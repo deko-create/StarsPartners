@@ -1,3 +1,5 @@
+const { resolveSsoPhone } = require('../helpers/sso-phone');
+const { isSignup, registrationType } = require('../helpers/registration-flow');
 const { expect } = require('@playwright/test');
 const { adaptPhoneToActiveMask } = require('../helpers/signup-phone');
 
@@ -61,6 +63,53 @@ class SignupRegistrationPage {
   constructor(page, container) {
     this.page = page;
     this.container = container;
+  }
+
+  async fillSignupPhone(data, externalSignup) {
+    const container = this.getContainer();
+    const ssoPhone = externalSignup ? resolveSsoPhone(data) : null;
+    const phoneValue = ssoPhone?.national ?? data.phone;
+    if (ssoPhone) {
+      const code = container
+        .locator('button:visible')
+        .filter({ hasText: /^\s*\+\d+/ })
+        .first();
+      const prefix = new RegExp('^\\s*\\' + ssoPhone.prefix + '(?!\\d)');
+      if ((await code.isVisible()) && !prefix.test(await code.innerText())) {
+        await code.click({ timeout: 3000 });
+        const options = this.page
+          .getByText(ssoPhone.prefix, { exact: true })
+          .filter({ visible: true });
+        await options.last().click({ timeout: 3000 });
+        await expect(code).toHaveText(prefix, { timeout: 3000 });
+      }
+      const tel = container.locator('input[type="tel"]:visible').first();
+      const hidden = container.locator('input[name="phone"][type="hidden"]').first();
+      await tel.fill(phoneValue);
+      await tel.press('Tab');
+      await expect
+        .poll(async () => (await hidden.inputValue({ timeout: 1500 })) === ssoPhone.full, {
+          message: 'SSO phone mask changed the supplied number or country code.',
+          timeout: 3000,
+        })
+        .toBe(true);
+      if (
+        (await tel.getAttribute('aria-invalid')) === 'true' ||
+        (await container
+          .getByText(/Please enter a valid phone number/i)
+          .first()
+          .isVisible())
+      ) {
+        throw new Error('SSO client validation rejected the supplied phone after blur.');
+      }
+    } else {
+      await this.fillFirstVisible(
+        ['input[type="tel"]', 'input[name="phone"]', 'input[placeholder*="Phone"]'],
+        phoneValue
+      );
+    }
+
+    return phoneValue;
   }
 
   setContainer(container) {
@@ -139,6 +188,14 @@ class SignupRegistrationPage {
 
   async acceptTermsIfPresent() {
     const container = this.getContainer();
+    if (isSignup(this.page.url())) {
+      // The SSO form keeps hidden copies of fields from inactive steps.
+      const terms = container.locator('input[type="checkbox"][name="terms_18_plus"]:visible');
+      const promo = container.locator('input[type="checkbox"][name="receive_promo"]:visible');
+      if (await promo.count()) await promo.uncheck({ timeout: 3000 });
+      if (await terms.count()) await terms.check({ timeout: 3000 });
+      return;
+    }
     const requiredCheckboxCandidates = [
       '[data-testid="years-checkbox"]:not(.t-checkbox_checked)',
       '.t-signup__checkbox_years:not(.t-checkbox_checked)',
@@ -1174,7 +1231,8 @@ class SignupRegistrationPage {
         (await step1Btn.innerText().catch(() => '')) ||
           (await step1Btn.getAttribute('value').catch(() => ''))
       ).trim();
-      const singleStepSubmit = /sign\s*up|create\s*(?:account)?|register/i.test(step1Label);
+      const singleStepSubmit =
+        !isSignup(this.page.url()) && /sign\s*up|create\s*(?:account)?|register/i.test(step1Label);
       if (await step1Btn.isDisabled().catch(() => false)) {
         const validationSettled = await expect(step1Btn)
           .toBeEnabled({ timeout: 10000 })
@@ -1404,14 +1462,14 @@ class SignupRegistrationPage {
   async fillStep2(data, opts = {}) {
     const { annotate, errorToast } = opts;
 
-    const externalBoomsSignup = /(^|\.)login\.booms\.now$/i.test(new URL(this.page.url()).hostname);
-    if (externalBoomsSignup) {
+    const externalSignup = isSignup(this.page.url());
+    if (externalSignup) {
       // The external Alpine form updates asynchronously after the step-1
       // submit. Wait for the next step instead of attempting to fill fields
       // while the old controls are still mounted.
       await this.page
         .locator(
-          'input[name="firstName" i], input[placeholder*="first" i], input[aria-label*="first" i]'
+          'input[name="first_name"]:visible, input[name="firstName" i]:visible, input[placeholder*="first" i]:visible, input[aria-label*="first" i]:visible'
         )
         .first()
         .waitFor({ state: 'visible', timeout: 10_000 });
@@ -1419,6 +1477,7 @@ class SignupRegistrationPage {
 
     await this.fillFirstVisible(
       [
+        'input[name="first_name"]',
         'input[name="firstName" i]',
         'input[placeholder*="first" i]',
         'input[aria-label*="first" i]',
@@ -1426,7 +1485,12 @@ class SignupRegistrationPage {
       data.firstName
     );
     await this.fillFirstVisible(
-      ['input[name="lastName" i]', 'input[placeholder*="last" i]', 'input[aria-label*="last" i]'],
+      [
+        'input[name="last_name"]',
+        'input[name="lastName" i]',
+        'input[placeholder*="last" i]',
+        'input[aria-label*="last" i]',
+      ],
       data.lastName
     );
     await this.fillFirstVisible(
@@ -1455,19 +1519,26 @@ class SignupRegistrationPage {
     });
 
     const countryLabel = this.getContainer()
-      .getByText(/^Country$/i)
+      .getByText(/^(Country|Land|Страна|Країна)$/i)
       .first();
     if (await countryLabel.isVisible({ timeout: 500 }).catch(() => false)) {
       const countryButton = countryLabel.locator('..').getByRole('button').first();
       if (await countryButton.isVisible({ timeout: 500 }).catch(() => false)) {
         await countryButton.click({ timeout: 3000 });
-        const countrySearch = this.page.getByRole('combobox', { name: /search country/i }).first();
+        const countryName =
+          data.country === 'Spain' &&
+          /^de/i.test((await this.page.locator('html').getAttribute('lang')) || '')
+            ? 'Spanien'
+            : data.country || 'Spain';
+        const countrySearch = this.page
+          .getByRole('combobox', { name: /search country|land suchen|поиск страны/i })
+          .first();
         if (await countrySearch.isVisible({ timeout: 1000 }).catch(() => false)) {
-          await countrySearch.fill(data.country || 'Spain', { timeout: 3000 });
+          await countrySearch.fill(countryName, { timeout: 3000 });
         }
         const countryOption = this.page
           .getByRole('option', {
-            name: new RegExp(`${escapeRegExp(data.country || 'Spain')}$`, 'i'),
+            name: new RegExp(`${escapeRegExp(countryName)}$`, 'i'),
           })
           .first();
         if (await countryOption.isVisible({ timeout: 1500 }).catch(() => false)) {
@@ -1530,11 +1601,11 @@ class SignupRegistrationPage {
       return;
     }
 
-    const externalBoomsSignup = /(^|\.)login\.booms\.now$/i.test(new URL(this.page.url()).hostname);
-    if (externalBoomsSignup) {
+    const externalSignup = isSignup(this.page.url());
+    if (externalSignup) {
       await this.page
         .locator(
-          'input[type="tel"], input[name="phone" i], select[name*="day" i], select[name*="month" i], select[name*="year" i]'
+          'input[type="tel"]:visible, select[name*="day" i]:visible, select[name*="month" i]:visible, select[name*="year" i]:visible'
         )
         .first()
         .waitFor({ state: 'visible', timeout: 10_000 });
@@ -1553,86 +1624,7 @@ class SignupRegistrationPage {
       ['input[placeholder="YYYY"]', 'input[name="year"]', 'input[aria-label*="Year"]'],
       data.yyyy
     );
-    const phoneDigits = String(data.phone || '').replace(/\D+/g, '');
-    const phoneValue = externalBoomsSignup
-      ? `6${phoneDigits.slice(-8).padStart(8, '0')}`
-      : data.phone;
-
-    if (externalBoomsSignup) {
-      const phoneCodeButton = container
-        .locator('button')
-        .filter({ hasText: /^\+\d+/ })
-        .first();
-      if (await phoneCodeButton.isVisible({ timeout: 500 }).catch(() => false)) {
-        const phoneCodeButtonHandle = await phoneCodeButton.elementHandle();
-        await phoneCodeButton.click({ timeout: 3000 });
-        const phoneCountryCandidates = [
-          this.page.getByText('+34', { exact: true }).last(),
-          this.page
-            .locator('button, [role="button"]')
-            .filter({ hasText: /^\+34$/ })
-            .last(),
-          this.page.getByRole('option', { name: /(?:Spain.*\+34|\+34.*Spain)/i }).first(),
-          this.page
-            .locator('[role="option"], li, button')
-            .filter({ hasText: /Spain/i })
-            .filter({ hasText: /\+34/ })
-            .first(),
-          this.page.getByText(/(?:Spain.*\+34|\+34.*Spain)/i).last(),
-        ];
-        let selectedPhoneCountry = false;
-        for (const candidate of phoneCountryCandidates) {
-          if (await candidate.isVisible({ timeout: 1000 }).catch(() => false)) {
-            await candidate.click({ timeout: 3000 });
-            selectedPhoneCountry = true;
-            break;
-          }
-        }
-        if (selectedPhoneCountry) {
-          await sleep(300);
-          const selectedCode = String(
-            (phoneCodeButtonHandle && (await phoneCodeButtonHandle.textContent())) || ''
-          ).trim();
-          if (!selectedCode.includes('+34')) {
-            throw new Error(
-              `External signup phone country selection did not apply: expected +34, actual=${selectedCode || 'empty'}.`
-            );
-          }
-          this.addNote(annotate, 'Phone country code selected in external signup: +34 Spain.');
-        } else {
-          throw new Error('External signup phone country option +34 Spain was not found.');
-        }
-      }
-    }
-
-    await this.fillFirstVisible(
-      ['input[type="tel"]', 'input[name="phone"]', 'input[placeholder*="Phone"]'],
-      phoneValue
-    );
-
-    if (externalBoomsSignup) {
-      const visiblePhone = container.locator('input[type="tel"]:visible').first();
-      const submittedPhone = container.locator('input[name="phone"][type="hidden"]').first();
-      await visiblePhone.press('Tab', { timeout: 1000 }).catch(() => null);
-      await sleep(500);
-      let submittedPhoneValue = await submittedPhone.inputValue().catch(() => '');
-      if (!submittedPhoneValue.startsWith('+34')) {
-        const activeCodeButton = container.locator('button').filter({ hasText: /\+\d+/ }).first();
-        await activeCodeButton.waitFor({ state: 'visible', timeout: 3000 });
-        await activeCodeButton.click({ timeout: 3000 });
-        const exactSpainCode = this.page.getByText('+34', { exact: true }).last();
-        await exactSpainCode.click({ timeout: 3000 });
-        await visiblePhone.fill(phoneValue, { timeout: 3000 });
-        await visiblePhone.press('Tab', { timeout: 1000 }).catch(() => null);
-        await sleep(500);
-        submittedPhoneValue = await submittedPhone.inputValue().catch(() => '');
-      }
-      if (!submittedPhoneValue.startsWith('+34')) {
-        throw new Error(
-          `External signup phone prefix is invalid after selection: expected +34, actual=${submittedPhoneValue || 'empty'}.`
-        );
-      }
-    }
+    const phoneValue = await this.fillSignupPhone(data, externalSignup);
 
     await this.fillEmptyTextInputs([data.dd, data.mm, data.yyyy, phoneValue]);
     await this.selectDobFromDropdowns(data);
@@ -1643,7 +1635,7 @@ class SignupRegistrationPage {
 
     await this.acceptTermsIfPresent();
 
-    if (externalBoomsSignup) {
+    if (externalSignup) {
       let turnstileState = await this.getTurnstileState();
       if (turnstileState.inputCount > 0 && turnstileState.tokenLen === 0) {
         const resolved = await this.resolveTurnstileToken(annotate);
@@ -1687,7 +1679,8 @@ class SignupRegistrationPage {
 
   async completeRegistration(data, opts = {}) {
     const errorToast = opts.errorToast || this.page.getByText(/something went wrong/i).first();
-    const signupTab = await this.ensureSignupTab();
+    const flow = registrationType(this.page.url());
+    const signupTab = flow === 'SSO' ? null : await this.ensureSignupTab();
     debugSignup('complete:signup-tab-ready');
     const completedSingleStep = await this.fillStep1(data, { ...opts, errorToast, signupTab });
     debugSignup(`complete:step1-finished:single=${String(completedSingleStep)}`);
@@ -1701,7 +1694,9 @@ class SignupRegistrationPage {
       .isVisible({ timeout: 1200 })
       .catch(() => false);
     if (depositAfterSignup || !containerStillVisible) return;
+    if (flow === 'SSO' && !isSignup(this.page.url())) return;
     await this.fillStep2(data, { ...opts, errorToast });
+    if (flow === 'SSO' && !isSignup(this.page.url())) return;
     await this.fillStep3AndSubmit(data, { ...opts, errorToast });
   }
 

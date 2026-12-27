@@ -404,6 +404,9 @@ async function checkBrowserLaunchPreflight() {
   const engines = [
     { name: 'chromium', api: playwright.chromium },
     { name: 'webkit', api: playwright.webkit },
+    ...(process.env.QA_DOCTOR_FIREFOX === '1'
+      ? [{ name: 'firefox', api: playwright.firefox }]
+      : []),
   ];
 
   for (const engine of engines) {
@@ -589,11 +592,6 @@ function shouldFailProcess() {
     versionCmd: 'osv-scanner --version',
     expected: 'Install via Homebrew: brew install osv-scanner',
   });
-  checkCommand('snyk', {
-    severity: 'medium',
-    versionCmd: 'snyk --version',
-    expected: 'Install via Homebrew: brew install snyk-cli',
-  });
   checkCommand('ffmpeg', {
     severity: 'low',
     versionCmd: 'ffmpeg -version | head -n 1',
@@ -648,20 +646,10 @@ function shouldFailProcess() {
     versionCmd: 'syft version | head -n 1',
     expected: 'Install via Homebrew: brew install syft',
   });
-  checkCommand('grype', {
-    severity: 'low',
-    versionCmd: 'grype version | head -n 1',
-    expected: 'Install via Homebrew: brew install grype',
-  });
   checkCommand('crane', {
     severity: 'low',
     versionCmd: 'crane version | head -n 1',
     expected: 'Install via Homebrew: brew install crane',
-  });
-  checkCommand('regctl', {
-    severity: 'low',
-    versionCmd: 'regctl version | head -n 1',
-    expected: 'Install via Go: go install github.com/regclient/regclient/cmd/regctl@latest',
   });
   checkCommand('lychee', {
     severity: 'low',
@@ -687,16 +675,6 @@ function shouldFailProcess() {
     severity: 'low',
     versionCmd: 'dive version 2>/dev/null || dive --version',
     expected: 'Install via Homebrew: brew install dive',
-  });
-  checkCommand('oha', {
-    severity: 'low',
-    versionCmd: 'oha --version',
-    expected: 'Install via Homebrew: brew install oha',
-  });
-  checkCommand('autocannon', {
-    severity: 'low',
-    versionCmd: 'autocannon --version | head -n 1',
-    expected: 'Install via npm: npm install -g autocannon',
   });
   checkCommand('code', {
     severity: 'low',

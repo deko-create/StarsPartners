@@ -16,7 +16,6 @@ permissions:
 
 jobs:
   quality:
-    if: ${{ github.event_name != 'pull_request' || !contains(github.actor, 'dependabot') }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -27,14 +26,22 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
-          node-version: 24.22.3
+          node-version: 24.24.0
           cache: npm
 
       - name: Install dependencies
-        run: npm ci
+        run: npx --yes npm@12.2.3 ci
 
       - name: Quality gates
         run: npm run quality
+      - name: Offline regression checks
+        run: npm run unit
+
+      - name: Local SSO fixture and Allure results
+        run: |
+          npx playwright install --with-deps --only-shell chromium
+          npm run qa:offline
+          test -n "$(find output/offline/test-results/allure-results -name '*-result.json' -print -quit)"
 
   brand_mode_matrix:
     name: QA Matrix (${{ matrix.brand.key }} | ${{ matrix.mode }})
@@ -71,11 +78,11 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
-          node-version: 24.22.3
+          node-version: 24.24.0
           cache: npm
 
       - name: Install dependencies
-        run: npm ci
+        run: npx --yes npm@12.2.3 ci
 
       - name: Install Playwright browsers
         run: npx playwright install --with-deps chromium webkit

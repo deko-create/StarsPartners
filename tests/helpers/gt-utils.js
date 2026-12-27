@@ -1,3 +1,4 @@
+const { isProvider, isSignup, onBrand } = require('./registration-flow');
 const CLOUD_FLARE_HINTS = [
   /verify you are human/i,
   /checking your browser/i,
@@ -64,7 +65,7 @@ function isCriticalWafUrl(url) {
     const targetHost = target.hostname.replace(/^www\./i, '').toLowerCase();
     const baseHost = base.hostname.replace(/^www\./i, '').toLowerCase();
     const firstParty = targetHost === baseHost || targetHost.endsWith(`.${baseHost}`);
-    const supportedAuthProvider = targetHost === 'login.booms.now';
+    const supportedAuthProvider = isProvider(value, base);
     // Chat, analytics and other third-party endpoints frequently expose an
     // `/api/` path. Their transport failures must not turn signup or another
     // first-party flow into a false WAF/product block.
@@ -310,11 +311,7 @@ function formatWafList(list, limit = 5) {
 
 async function findSignupModal(page, timeoutMs = 500) {
   try {
-    const currentUrl = new URL(page.url());
-    if (
-      /(^|\.)login\.booms\.now$/i.test(currentUrl.hostname) &&
-      /^\/register(?:\/|$)/i.test(currentUrl.pathname)
-    ) {
+    if (isSignup(page.url())) {
       const email = page.locator('input[type="email"], input[name="email"]').first();
       const password = page.locator('input[type="password"], input[name="password"]').first();
       const externalFieldsVisible =
@@ -418,6 +415,12 @@ async function waitForSignupModal(page, timeoutMs = 5000) {
 }
 
 async function findLoginModal(page, timeoutMs = 500) {
+  if (!onBrand(page.url())) {
+    if (!isProvider(page.url()) || isSignup(page.url())) return null;
+    return (await page.locator('input[type=password]:visible').count())
+      ? page.locator('body')
+      : null;
+  }
   const selectors = [
     '.t-login-modal',
     '[data-testid="login-modal"]',
@@ -466,17 +469,7 @@ async function detectSignupTurnstileStall(page) {
   const modal = await findSignupModal(page);
   if (!modal) return null;
 
-  let externalBoomsSignup = false;
-  try {
-    const currentUrl = new URL(page.url());
-    externalBoomsSignup =
-      /(^|\.)login\.booms\.now$/i.test(currentUrl.hostname) &&
-      /^\/register(?:\/|$)/i.test(currentUrl.pathname);
-  } catch {
-    // Keep the generic same-origin Turnstile diagnostic.
-  }
-
-  if (externalBoomsSignup) {
+  if (isSignup(page.url())) {
     const stepOneVisible =
       (await page
         .locator('input[type="email"]:visible, input[name="email"]:visible')
@@ -1163,7 +1156,7 @@ async function openSignupModal(page, opts = {}) {
       const btn = page.locator(selector).first();
       try {
         if (await btn.isVisible()) {
-          await btn.click();
+          await btn.click({ noWaitAfter: true, timeout: 6000 });
           let signupWithoutDeposit = page
             .getByRole('button', { name: /sign\s*up\s*without\s*a?\s*deposit/i })
             .first();
@@ -1180,7 +1173,7 @@ async function openSignupModal(page, opts = {}) {
             errorToast.waitFor({ state: 'visible', timeout: 2000 }),
             waitForUiSettled(page, 2000),
           ]).catch(() => null);
-          const opened = await waitForSignupModal(page, 5000);
+          const opened = await waitForSignupModal(page, 20000);
           if (opened) return opened;
           if (await errorToast.isVisible().catch(() => false)) {
             if (!retryOnError) {
@@ -1261,8 +1254,8 @@ async function openLoginModal(page, opts = {}) {
       const btn = page.locator(selector).first();
       try {
         if (await btn.isVisible()) {
-          await btn.click({ timeout: 5000 });
-          const opened = await waitForLoginModal(page, 5000);
+          await btn.click({ timeout: 5000, noWaitAfter: true });
+          const opened = await waitForLoginModal(page, 15000);
           if (opened) return opened;
           if (await errorToast.isVisible().catch(() => false)) {
             if (!retryOnError) {

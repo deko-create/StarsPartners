@@ -1,5 +1,6 @@
 const AUTHENTICATED_LOGIN_STATUSES = new Set([
   'passed',
+  'passed-external-sso',
   'passed-preauthorized',
   'token-fallback-preferred',
   'blocked-token-fallback',

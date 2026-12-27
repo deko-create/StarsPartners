@@ -1799,6 +1799,7 @@ const registrationCurrentRunPaths = new Set(
   )
 );
 const registrationDataFromCurrentRun = Boolean(
+  !registrationPrimaryTest?.annotations?.some((a) => a.type === 'blocked') &&
   registrationPrimaryTest &&
   registrationPrimaryTest.status === 'passed' &&
   registrationData &&
@@ -1819,6 +1820,9 @@ const registrationCoverage = resolveRegistrationCoverage({
   registrationData,
 });
 const registrationOutcome = {
+  registrationType:
+    registrationPrimaryTest?.annotations?.find((a) => a.type === 'registration-type')
+      ?.description || 'Unknown',
   testFound: Boolean(registrationPrimaryTest),
   newPlayerRegisteredInRun,
   coverageState: registrationCoverage.state,
@@ -2289,6 +2293,7 @@ const registrationPlayerMd = (() => {
     '',
     '| Field | Value |',
     '| --- | --- |',
+    `| Registration Type | ${escapeMdCell(registrationOutcome.registrationType)} |`,
     `| Registration Test Present | ${yesNo(registrationOutcome.testFound)} |`,
     `| Registration Coverage State | ${escapeMdCell(registrationOutcome.coverageState)} |`,
     `| Registration Test Status | ${escapeMdCell(registrationOutcome.testStatus)} |`,
@@ -2587,6 +2592,7 @@ md += `| KPI Failed Checks | ${
     : 'N/A'
 } |\n`;
 md += `| KPI Waived Unmet Checks | ${kpiWaivedChecks.length} |\n`;
+md += `| Registration Type | ${escapeMdCell(registrationOutcome.registrationType)} |\n`;
 md += `| Registration Coverage State | ${escapeMdCell(registrationOutcome.coverageState)} |\n`;
 md += `| New Player Registered In This Run | ${yesNo(registrationOutcome.newPlayerRegisteredInRun)} |\n`;
 md += `| Manual Login Player Available | ${yesNo(registrationOutcome.manualLoginPlayerAvailable)} |\n`;
@@ -3603,6 +3609,7 @@ const registrationPlayerHtml = (() => {
 
   if (reportCompactMode) {
     const compactRows = [
+      ['Registration Type', registrationOutcome.registrationType],
       ['Coverage State', registrationOutcome.coverageState],
       ['Test Status', registrationOutcome.testStatus],
       ['New Player Registered', yesNo(registrationOutcome.newPlayerRegisteredInRun)],
@@ -3644,6 +3651,7 @@ const registrationPlayerHtml = (() => {
         <h2>Registration &amp; Player</h2>
         ${renderSectionIntroHtml('Registration & Player')}
         <div class="key-grid">
+          <div class="key">Registration Type</div><div class="val">${escapeHtml(registrationOutcome.registrationType)}</div>
           <div class="key">Registration Test Present</div><div class="val">${escapeHtml(
             yesNo(registrationOutcome.testFound)
           )}</div>

@@ -1,3 +1,12 @@
+const {
+  finalSignupStatus,
+  providerFor,
+  isProvider,
+  isSignup,
+  registrationType,
+  verifyBrandSession,
+  onBrand,
+} = require('../helpers/registration-flow');
 const { test, expect } = require('../fixtures/qa-test');
 const fs = require('fs');
 const path = require('path');
@@ -31,7 +40,7 @@ const REGISTRATION_AUTH_STATE_PATH = path.join(
 );
 const SHORT_RUN_TAG = `c${Date.now().toString(36).slice(-6)}`;
 const SIGNIN_VALIDATION_ENABLED = process.env.PW_SIGNUP_VALIDATE_SIGNIN !== '0';
-const PREFER_API_REGISTRATION = process.env.PW_SIGNUP_PREFER_API !== '0';
+const PREFER_API_REGISTRATION = !providerFor(BASE_URL) && process.env.PW_SIGNUP_PREFER_API === '1';
 const SIGNIN_VALIDATION_TIMEOUT_MS = Number.parseInt(
   process.env.PW_SIGNUP_VALIDATE_SIGNIN_TIMEOUT_MS || '90000',
   10
@@ -41,14 +50,6 @@ const SIGNUP_API_ATTEMPT_TIMEOUT_MS = Number.parseInt(
   process.env.PW_SIGNUP_API_ATTEMPT_TIMEOUT_MS || '45000',
   10
 );
-
-function isExternalBoomsSignupUrl(value) {
-  try {
-    return /(^|\.)login\.booms\.now$/i.test(new URL(value).hostname);
-  } catch {
-    return false;
-  }
-}
 
 async function withTimeout(promise, timeoutMs, message) {
   let timer;
@@ -177,8 +178,8 @@ function writeRegistrationData(data, validation = {}) {
     } else if (fs.existsSync(manualReadyPath)) {
       fs.unlinkSync(manualReadyPath);
     }
-  } catch {
-    // best-effort only
+  } catch (error) {
+    throw new Error('Failed to persist registration evidence.', { cause: error });
   }
 }
 
@@ -304,15 +305,21 @@ async function validateSigninAfterSignup({ page, data, signupToken, testInfo }) 
 }
 
 async function persistRegistrationWithValidation({ page, data, signupToken, testInfo }) {
-  await applyAuthTokenCookie(page.context(), signupToken, BASE_URL);
-  fs.mkdirSync(path.dirname(REGISTRATION_AUTH_STATE_PATH), { recursive: true });
-  await page.context().storageState({ path: REGISTRATION_AUTH_STATE_PATH });
   const validation = await validateSigninAfterSignup({
     page,
     data,
     signupToken,
     testInfo,
   });
+  if (
+    validation.profileEmail &&
+    validation.profileEmail.toLowerCase() !== data.email.toLowerCase()
+  ) {
+    throw new Error('Registration token belongs to a different player.');
+  }
+  await applyAuthTokenCookie(page.context(), signupToken, BASE_URL);
+  fs.mkdirSync(path.dirname(REGISTRATION_AUTH_STATE_PATH), { recursive: true });
+  await page.context().storageState({ path: REGISTRATION_AUTH_STATE_PATH });
   writeRegistrationData(
     {
       ...data,
@@ -337,6 +344,11 @@ test('Sign Up: successful registration creates player', async ({ page }, testInf
   let fallbackSignup = null;
   let fallbackTried = false;
   let externalSsoUi = false;
+  let flow = 'Unknown';
+  const recordFlow = (type) => {
+    flow = type;
+    testInfo.annotations.push({ type: 'registration-type', description: type });
+  };
 
   page.on('response', async (resp) => {
     try {
@@ -349,7 +361,11 @@ test('Sign Up: successful registration creates player', async ({ page }, testInf
           statusText: resp.statusText(),
         });
       }
-      if (/\/api\//i.test(url) && resp.status() === 403) {
+      if (
+        (onBrand(url, BASE_URL) || isProvider(url, BASE_URL)) &&
+        /\/api\//i.test(url) &&
+        resp.status() === 403
+      ) {
         criticalApi403Responses.push({
           url,
           status: resp.status(),
@@ -357,19 +373,8 @@ test('Sign Up: successful registration creates player', async ({ page }, testInf
         });
       }
       if (method !== 'POST') return;
-      if (isExternalBoomsSignupUrl(url) && /^\/register(?:\?|$)/i.test(new URL(url).pathname)) {
-        const body = await resp.text().catch(() => '');
-        externalSignupResponses.push({
-          url,
-          status: resp.status(),
-          statusText: resp.statusText(),
-          body: oneLine(body).slice(0, 2000),
-        });
-        if (process.env.PW_DEBUG_SIGNUP === '1') {
-          console.log(
-            `[signup-debug] external-register-response=${resp.status()} ${oneLine(body).slice(0, 500)}`
-          );
-        }
+      if (isSignup(url, BASE_URL)) {
+        externalSignupResponses.push({ status: resp.status() });
         return;
       }
       if (!/\/api\/auth\/signup(?:\?|$)/i.test(url)) return;
@@ -428,9 +433,7 @@ test('Sign Up: successful registration creates player', async ({ page }, testInf
     await dismissOverlays(page);
     await waitForHomeContent(page);
 
-    // This specification validates the signup API contract. Prefer the bounded
-    // API/CDP path and keep the multi-step UI flow as a fallback/coverage path.
-    // A disabled form must not consume the entire five-minute test timeout.
+    // Direct API registration is opt-in for native brands only.
     if (PREFER_API_REGISTRATION) {
       fallbackTried = true;
       fallbackSignup = await registerPlayerViaApiBounded({ page, data, baseUrl: BASE_URL });
@@ -439,6 +442,7 @@ test('Sign Up: successful registration creates player', async ({ page }, testInf
           type: 'registration',
           description: `API-first signup succeeded: source=${fallbackSignup.source || 'api'}, status=${fallbackSignup.status}.`,
         });
+        recordFlow('Native');
         assertSignupApiResponse(fallbackSignup);
         await persistRegistrationWithValidation({
           page,
@@ -517,17 +521,19 @@ test('Sign Up: successful registration creates player', async ({ page }, testInf
       // of WAF; collect fresh evidence for the UI branch instead.
       wafProbe.blocked.length = 0;
       wafProbe.failed.length = 0;
+      criticalApi403Responses.length = 0;
     }
 
     await withTimeout(
       (async () => {
         if (process.env.PW_DEBUG_SIGNUP === '1') console.log('[signup-debug] open-modal:start');
         const modal = await openSignupModal(page);
-        externalSsoUi = isExternalBoomsSignupUrl(page.url());
+        recordFlow(registrationType(page.url(), BASE_URL));
+        externalSsoUi = flow === 'SSO';
         if (externalSsoUi) {
           testInfo.annotations.push({
             type: 'registration',
-            description: 'External Booms OIDC signup detected at login.booms.now.',
+            description: 'External signup detected at ' + providerFor(BASE_URL),
           });
         }
         if (process.env.PW_DEBUG_SIGNUP === '1') console.log('[signup-debug] open-modal:done');
@@ -549,7 +555,7 @@ test('Sign Up: successful registration creates player', async ({ page }, testInf
           }
         } catch (err) {
           if (!isSignupTurnstileBlockedError(err)) throw err;
-          if (fallbackTried) throw err;
+          if (externalSsoUi || fallbackTried) throw err;
           fallbackTried = true;
           fallbackSignup = await registerPlayerViaApiBounded({ page, data, baseUrl: BASE_URL });
           expect(
@@ -572,118 +578,51 @@ test('Sign Up: successful registration creates player', async ({ page }, testInf
     );
 
     if (externalSsoUi) {
-      const baseHost = new URL(BASE_URL).hostname.replace(/^www\./i, '');
-      try {
-        await expect
-          .poll(
-            () => externalSignupResponses.filter((response) => response.status !== 204).length,
-            {
-              timeout: 30_000,
-              message: 'External signup did not send a final POST /register within 30 seconds.',
-            }
-          )
-          .toBeGreaterThan(0);
-      } catch (error) {
-        const diagnostic = await page
-          .evaluate(() => ({
-            url: globalThis.location.href,
-            text: (globalThis.document.body && globalThis.document.body.innerText
-              ? globalThis.document.body.innerText.replace(/\s+/g, ' ').trim()
-              : ''
-            ).slice(0, 3000),
-            inputs: Array.from(globalThis.document.querySelectorAll('input, select')).map(
-              (element) => ({
-                tag: element.tagName.toLowerCase(),
-                type: element.getAttribute('type') || '',
-                name: element.getAttribute('name') || '',
-                value: element.type === 'password' ? '[set]' : element.value,
-                valid: element.checkValidity(),
-                validationMessage: element.validationMessage,
-              })
-            ),
-            buttons: Array.from(globalThis.document.querySelectorAll('button')).map((button) => ({
-              text: (button.innerText || '').replace(/\s+/g, ' ').trim(),
-              disabled: button.disabled,
-              type: button.type,
-            })),
-          }))
-          .catch(() => ({ url: page.url(), text: '', inputs: [], buttons: [] }));
-        await testInfo.attach('external-signup-no-submit.json', {
-          body: JSON.stringify({ diagnostic, externalSignupResponses }, null, 2),
-          contentType: 'application/json',
-        });
-        throw new Error(
-          `External signup did not send final POST /register. URL=${diagnostic.url}; ` +
-            `invalid=${JSON.stringify(diagnostic.inputs.filter((input) => !input.valid))}; ` +
-            `page=${oneLine(diagnostic.text).slice(0, 500)}`,
-          { cause: error }
-        );
+      const provider = providerFor(BASE_URL);
+      const finalResponse = () => finalSignupStatus(externalSignupResponses);
+      await expect
+        .poll(() => Boolean(finalResponse()), {
+          timeout: 30000,
+          message: 'SSO registration did not return a final POST /register response.',
+        })
+        .toBeTruthy();
+      const status = finalResponse();
+      if ([403, 429].includes(status)) {
+        markBlocked(testInfo, 'SSO registration HTTP ' + status);
+        return;
       }
-      const externalSignup =
-        externalSignupResponses.filter((response) => response.status !== 204).at(-1) || null;
-      expect(
-        externalSignup,
-        'No POST /register response captured from login.booms.now.'
-      ).toBeTruthy();
-      expect(
-        externalSignup && externalSignup.status,
-        `External Booms registration failed: ${JSON.stringify(externalSignup)}`
-      ).toBe(200);
-      await page.waitForURL((url) => url.hostname.replace(/^www\./i, '') === baseHost, {
-        timeout: 60_000,
-        waitUntil: 'domcontentloaded',
-      });
-      await page.waitForLoadState('domcontentloaded').catch(() => null);
-      const cookies = await page.context().cookies(BASE_URL);
-      const authorizedShell = await page
-        .locator(
-          '[class*="balance" i]:visible, [class*="wallet" i]:visible, button:has-text("Deposit"):visible, a[href*="/profile/"]:visible'
-        )
-        .first()
-        .isVisible({ timeout: 15_000 })
-        .catch(() => false);
-      const hasAuthCookie = cookies.some(
-        (cookie) => isAuthTokenName(cookie.name) && Boolean(cookie.value)
+      expect([200, 201, 302, 303], 'Unexpected SSO registration status: ' + status).toContain(
+        status
       );
-      const authorizedSession = authorizedShell || hasAuthCookie;
-      if (authorizedSession) {
-        fs.mkdirSync(path.dirname(REGISTRATION_AUTH_STATE_PATH), { recursive: true });
-        await page.context().storageState({ path: REGISTRATION_AUTH_STATE_PATH });
-      } else {
-        testInfo.annotations.push({
-          type: 'registration-session',
-          description:
-            'Player creation returned HTTP 200, but the external provider returned without an authenticated brand session.',
-        });
+      const session = await verifyBrandSession(page, BASE_URL, data.email);
+      await testInfo.attach('external-sso-registration.json', {
+        body: JSON.stringify({
+          provider,
+          status,
+          returnedToBrand: onBrand(page.url(), BASE_URL),
+          authorizedSession: session.ok,
+          reason: session.reason,
+        }),
+        contentType: 'application/json',
+      });
+      if (!session.ok) {
+        markBlocked(testInfo, 'Expected authorized session after signup. ' + session.reason);
+        return;
       }
+      fs.mkdirSync(path.dirname(REGISTRATION_AUTH_STATE_PATH), { recursive: true });
+      await page.context().storageState({ path: REGISTRATION_AUTH_STATE_PATH });
       writeRegistrationData(data, {
         manualLoginReady: false,
-        status: authorizedSession
-          ? 'registration-session-ok'
-          : 'registration-created-login-required',
+        status: 'registration-session-ok',
         method: 'external-sso-ui',
-        reason: authorizedSession
-          ? 'Player was created through login.booms.now and returned with an authorized Booms session.'
-          : 'Player was created through login.booms.now (HTTP 200); explicit sign-in is required after registration.',
+        reason: 'Verified new player profile after return from ' + provider,
         validatedAt: new Date().toISOString(),
         loginEmail: data.email,
         profileEmail: data.email,
       });
-      await testInfo.attach('external-sso-registration.json', {
-        body: JSON.stringify(
-          {
-            provider: 'login.booms.now',
-            registrationResponse: externalSignup,
-            returnedUrl: page.url(),
-            authorizedShell,
-            hasAuthCookie,
-            authorizedSession,
-            cookiesCount: cookies.length,
-          },
-          null,
-          2
-        ),
-        contentType: 'application/json',
+      testInfo.annotations.push({
+        type: 'registration-session',
+        description: 'Verified brand profile matches new player.',
       });
       return;
     }
@@ -770,7 +709,13 @@ test('Sign Up: successful registration creates player', async ({ page }, testInf
       return;
     }
 
-    if (!fallbackTried && !externalSsoUi) {
+    if (
+      !fallbackTried &&
+      onBrand(page.url(), BASE_URL) &&
+      flow === 'Native' &&
+      !providerFor(BASE_URL) &&
+      !signupApiResponses.length
+    ) {
       fallbackTried = true;
       fallbackSignup = await registerPlayerViaApiBounded({ page, data, baseUrl: BASE_URL });
       if (fallbackSignup && fallbackSignup.ok) {
@@ -821,6 +766,7 @@ test('Sign Up: successful registration creates player', async ({ page }, testInf
     if (await maybeSkipWaf({ page, probe: wafProbe, testInfo, error: err })) return;
     throw err;
   } finally {
+    if (flow === 'Unknown' && isSignup(page.url(), BASE_URL)) recordFlow('SSO');
     // CDP runs reuse the same browser context between suites. Never leak an
     // unfinished signup dialog into the following login suite.
     await closeModal(page).catch(() => null);
