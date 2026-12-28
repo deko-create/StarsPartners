@@ -298,7 +298,7 @@
     "@opentelemetry/sdk-trace-base": "2.12.1",
     "@opentelemetry/sdk-trace-node": "2.12.1",
     "@playwright/test": "^1.66.1",
-    "@sentry/node": "^10.78.2",
+    "@sentry/node": "^11.29.0",
     "@stoplight/spectral-cli": "^6.17.1",
     "@types/node": "^24.19.5",
     "allure-playwright": "^3.16.0",
